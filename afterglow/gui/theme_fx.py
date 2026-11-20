@@ -23,7 +23,7 @@ import math
 import random
 import time
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient, QRegion)
 from PySide6.QtWidgets import QWidget
@@ -278,6 +278,58 @@ def paint_backdrop(painter: QPainter, rect: QRectF, p=None, t: "float | None" = 
     painter.restore()
 
 
+def moving_rects(p, w: float, h: float, t: float) -> "list[QRect] | None":
+    """Where the backdrop's MOVING layer draws at time t, in the same
+    coordinates paint_backdrop uses (the viewport), as a list of small
+    rectangles; None = "everywhere" (repaint the whole area).
+
+    The driver used to repaint the whole visible backdrop every frame
+    (~1.2 megapixels at 12 fps for a 1600x950 window, more at 2560x1440):
+    the GUI thread spent most of each frame flushing pixels that hadn't
+    changed, and clicks, hovers and scroll events waited behind it -- the
+    "clunky and laggy" report. Now only the union of these rectangles at
+    the previous and the current frame is repainted (the old positions must
+    be erased, the new ones drawn). Must mirror paint_backdrop's geometry
+    exactly; tests/test_theme_perf.py checks every changed pixel lies inside."""
+    kind = p.backdrop
+    out: list = []
+    if kind == "synthwave":
+        horizon = h * 0.6
+        return [QRect(0, int(horizon) - 2, int(w) + 1, int(h - horizon) + 4)]
+    if kind == "phosphor":
+        y = (t * 60) % (h + 200) - 100
+        out.append(QRect(0, int(y - 82), int(w) + 1, 166))
+        return out
+    if kind in ("aero", "aero_dark"):
+        rnd = random.Random(5)
+        for i in range(14):
+            r = rnd.uniform(14, 70)
+            x = rnd.uniform(0, w) + math.sin(t * 0.4 + i) * 18
+            speed = rnd.uniform(8, 22)
+            y = h + r - ((t * speed + rnd.uniform(0, h + 2 * r)) % (h + 2 * r))
+            pad = r + 3
+            out.append(QRect(int(x - pad), int(y - pad), int(2 * pad) + 2, int(2 * pad) + 2))
+        return out
+    if kind == "grimoire":
+        rnd = random.Random(3)
+        for i in range(40):
+            x = (rnd.uniform(0, w) + t * rnd.uniform(-6, 6)) % w
+            y = (rnd.uniform(0, h) - t * rnd.uniform(4, 14)) % h
+            rnd.uniform(0.6, 1.6)
+            out.append(QRect(int(x) - 3, int(y) - 3, 7, 7))
+        return out
+    if kind == "stars":
+        for (x, y, r, ph, sp) in _stars(int(w), int(h), int(w * h / 7000)):
+            pad = r + 2
+            out.append(QRect(int(x - pad), int(y - pad), int(2 * pad) + 2, int(2 * pad) + 2))
+        return out
+    return None
+
+
+def _phosphor_flash(t: float) -> bool:
+    return math.sin(t * 23) > 0.96
+
+
 def _bubble(painter, c: QPointF, r: float, dark=False):
     g = QRadialGradient(QPointF(c.x() - r * 0.35, c.y() - r * 0.4), r * 1.3)
     g.setColorAt(0, C("#ffffff", 200 if not dark else 120))
@@ -298,6 +350,8 @@ class BackdropDriver(QObject):
         super().__init__(target)
         self._target = target
         self._t0 = time.monotonic()
+        self._last_t: "float | None" = None    # the time the previous frame was drawn for
+        self._last_size = None
         self._timer = QTimer(self)
         self._timer.setInterval(int(1000 / FPS))
         self._timer.timeout.connect(self._tick)
@@ -316,8 +370,44 @@ class BackdropDriver(QObject):
         win = w.window()
         # only while afterglow is the focused window: behind a game (or any
         # other app) nothing moves and nothing is spent
+        self.frame_region = None
         if w.isVisible() and win.isVisible() and not win.isMinimized() and win.isActiveWindow():
-            w.update(self.exposed_region(w))
+            moving = self.moving_region()
+            self.frame_region = moving
+            if moving is None:
+                w.update(self.exposed_region(w))
+            else:
+                w.update(self.exposed_region(w).intersected(moving.translated(self.origin)))
+
+    # the backdrop's own coordinates (the scroll viewport) -> the target's
+    origin = QPoint(0, 0)
+    area = QSize(0, 0)
+
+    frame_region = None
+
+    def moving_region(self) -> "QRegion | None":
+        """What changes between the previous frame and this one, in the
+        backdrop's own coordinates (see moving_rects). None = everything."""
+        p = tp.active()
+        t = self.now()
+        full = None
+        if p is None or t is None or self.area.isEmpty():
+            return full
+        size = (self.area.width(), self.area.height())
+        prev = self._last_t if self._last_size == size else None
+        self._last_t, self._last_size = t, size
+        if prev is None:
+            return full
+        if p.backdrop == "phosphor" and _phosphor_flash(t) != _phosphor_flash(prev):
+            return full
+        region = QRegion()
+        for when in (prev, t):
+            rects = moving_rects(p, size[0], size[1], when)
+            if rects is None:
+                return full
+            for r in rects:
+                region = region.united(QRegion(r))
+        return region
 
     @staticmethod
     def exposed_region(w: QWidget) -> QRegion:
@@ -1040,14 +1130,27 @@ class _BackdropPainter(QObject):
         self.driver = BackdropDriver(container)
         container.installEventFilter(self)
         viewport.installEventFilter(self)
+        # (connected first: the driver's own tick then uses the current scroll offset)
+        self.driver._timer.timeout.disconnect(self.driver._tick)
+        self.driver._timer.timeout.connect(self._sync_driver)
+        self.driver._timer.timeout.connect(self.driver._tick)
         self.driver._timer.timeout.connect(self._update_viewport)
+
+    def _sync_driver(self) -> None:
+        # the backdrop is laid out in the viewport; the driver repaints the container
+        self.driver.origin = -self._container.pos()
+        self.driver.area = self._viewport.size()
 
     def _update_viewport(self) -> None:
         # only where the viewport shows past the content (a short library)
         if self._viewport.isVisible() and self._viewport.window().isActiveWindow():
             r = QRegion(self._viewport.rect()).subtracted(QRegion(self._container.geometry()))
             if not r.isEmpty():
-                self._viewport.update(r)
+                moving = self.driver.frame_region      # computed by the driver's tick just before
+                if moving is not None:
+                    r = r.intersected(moving)
+                if not r.isEmpty():
+                    self._viewport.update(r)
 
     def eventFilter(self, obj, ev):
         if ev.type() == ev.Type.Paint:

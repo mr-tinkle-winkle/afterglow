@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 52 suites pass (`test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 53 suites pass (`test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -50,6 +50,62 @@ Reference numbers given for the sweep: 93 clips; typical export 30 s at 2560x144
 effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
+
+### UI report: lag, hover glitch, rename saving mid-typing (newest)
+Report: since the themes update the UI is "very clunky and laggy", there is "a really ugly bug
+whenever hovering over something clickable", and renaming a clip (Terminal theme, "probably
+others") saves the new name in the middle of typing, unprompted.
+
+**Lag -- the main window was OpenGL-composited.** MainWindow kept a 0x0 `QOpenGLWidget`
+(`_gl_warmup`, Sept 2026) so the previewer's GL video widget wouldn't make the window flicker
+when first added. One GL widget in a window makes Qt composite the WHOLE window through OpenGL
+on every repaint, for the rest of the session (`QPlatformBackingStore::rhiFlush` in a native
+profile; deleting the widget later does not switch it back). Measured: repainting a 50x50 square
+12 times a second cost 19% CPU with it, 3% without. Before the themes the app barely repainted;
+the themes' animations repaint 12-60 times a second, each one paying a full-window GL composite
+and a vsync-blocking swap. Fix: **the video player renders in software** (`gui/mpv_widget.py`:
+libmpv's "sw" render API, ids 17-20 passed directly because python-mpv 1.0.x doesn't list them),
+on its own thread, into a buffer a plain QWidget paints; `_gl_warmup` and the GL surface format
+in `gui/main.py` are gone. mpv sw render cost: 2.2 ms/frame at preview size, 4.7 ms at
+2560x1440 (sandbox CPU), off the GUI thread. CPU, 93 clips, 1600x950 window, sandbox:
+
+| theme | idle | hovering cards | scrolling | switching pages |
+|---|---|---|---|---|
+| classic | 2% -> 2% | 2% -> 2% | 35% -> 5% | 74% -> 38% |
+| synthwave | 28% -> 11% | 44% -> 18% | 43% -> 10% | 82% -> 52% |
+| terminal | 23% -> 4% | 40% -> 8% | 38% -> 6% | 78% -> 42% |
+| aero | 24% -> 7% | 39% -> 12% | 39% -> 8% | 78% -> 49% |
+| grimoire / observatory | 21-24% -> 4-8% | 35-39% -> 8-12% | ~40% -> 7-8% | ~78% -> 48-50% |
+
+Also: the animated backdrops repaint only where something moves (`theme_fx.moving_rects`, the
+union of the previous and current frame's moving parts; must mirror `paint_backdrop`'s geometry
+-- the test renders each backdrop at two times and checks every changed pixel is inside). Qt
+merges a region of many small rects into its bounding box, so for star/dust backdrops this
+saves little; for Aero, Phosphor and Synthwave it does. And the wheel guard is attached per
+combo / spin box on Polish instead of being a second app-wide Python event filter (it was
+called for every event in the app, ~9,000 times a second while switching pages).
+RISK to watch: software video at fullscreen 1440p 120 fps is ~4.7 ms of one core per frame in
+the sandbox (much less on a desktop CPU); if fullscreen playback stutters on a slow machine,
+the render size could be capped (render at <= 1080p and let QPainter scale).
+
+**Hover glitch -- tooltips on Wayland.** Every tooltip was a parentless top-level `Qt.ToolTip`
+window (`app_chrome.ToolTipBubble`). Wayland has no parentless popups: Qt logs "Failed to create
+popup ... Ensure popup has a transientParent set" (reproduced under headless weston) and KDE
+had to deal with a broken popup surface on every hover over a button. Not visible under X11,
+which is why it never showed up here. The bubble is now a child widget raised inside the
+window (or dialog) the hovered widget is in, clamped to it; recreated if that window closes.
+The Sort menu, combo popups and context menus DO have parents; under headless weston they log
+"Failed to create grabbing popup ... parent window has received input" only because a headless
+compositor delivers no input -- not a bug on a real desktop.
+
+**Rename saving mid-typing -- every theme.** The card's inline rename autosaved the text once a
+second. `rename_video()` renames the FILE too, the DB changes, the Library's DB watcher
+refreshes, and the (now incremental) refresh rebuilt that card -- closing the box mid-word with
+the half-typed name saved. Removed the autosave: Enter or clicking away saves, Escape cancels
+(new), a failed rename shows a message. `_VideoGridTab.refresh()` is held while any card
+`is_renaming()` and runs when the rename ends. The previewer's and the Editor's rename boxes
+only ever saved on editingFinished (unchanged).
+- Tests: `tests/test_ui_responsiveness.py`.
 
 ### Library: opens with its first screen ready, and refreshes only what changed (newest)
 Three reports: the Library "redoes itself" every time the app opens; any edit / delete / etc. on

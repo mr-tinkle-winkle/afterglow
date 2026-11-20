@@ -31,11 +31,23 @@ from .theme import Theme, contrast_text
 
 
 class ToolTipBubble(QWidget):
+    """The tooltip, drawn INSIDE the window it belongs to (a child widget
+    raised above everything else), not as a window of its own.
+
+    It used to be a parentless top-level Qt.ToolTip window. Wayland has no
+    such thing: a popup surface needs a parent window, and Qt logs "Failed
+    to create popup ... has no transientParent" -- on KDE Wayland every
+    hover over something with a tooltip (every button) made the compositor
+    deal with a broken popup surface, which is the "really ugly bug whenever
+    hovering over something clickable". A child widget needs no surface at
+    all: it looks the same on X11 and Wayland, and showing it costs a
+    repaint of a small rectangle instead of creating a window."""
+
     def __init__(self):
-        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        super().__init__(None)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setFocusPolicy(Qt.NoFocus)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 6, 10, 6)
         self.label = QLabel()
@@ -73,15 +85,19 @@ class ToolTipBubble(QWidget):
                 self.label.setMaximumWidth(16777215)
             self.adjustSize()
         self.source = source
-        screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
-        avail = screen.availableGeometry()
-        x = global_pos.x() + 14
-        y = global_pos.y() + 20
-        if x + self.width() > avail.right():
-            x = avail.right() - self.width()
-        if y + self.height() > avail.bottom():
-            y = global_pos.y() - self.height() - 8
-        self.move(max(avail.left(), x), max(avail.top(), y))
+        host = source.window()
+        if self.parentWidget() is not host:
+            self.setParent(host)               # (hides it; shown again below)
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        area = host.rect()
+        anchor = host.mapFromGlobal(global_pos)
+        x = anchor.x() + 14
+        y = anchor.y() + 20
+        if x + self.width() > area.right() - 4:
+            x = area.right() - 4 - self.width()
+        if y + self.height() > area.bottom() - 4:
+            y = anchor.y() - self.height() - 8
+        self.move(max(area.left() + 4, x), max(area.top() + 4, y))
         self.show()
         self.raise_()
         self._hide_timer.start(max(4000, min(15000, len(text) * 90)))
@@ -137,14 +153,16 @@ class _ChromeFilter(QObject):
             if found is None:
                 return False
             text, src = found
-            if self.bubble is None:
-                self.bubble = ToolTipBubble()
+            bubble = self._bubble()
             if text:
-                self.bubble.show_text(event.globalPos(), text, src)
+                bubble.show_text(event.globalPos(), text, src)
             else:
-                self.bubble.hide()
+                bubble.hide()
             return True
         if t == QEvent.Polish:
+            if isinstance(obj, QWidget):
+                from . import wheel_guard
+                wheel_guard.guard_widget(obj)
             if isinstance(obj, QMenu) and not obj.styleSheet():
                 from .video_card import _menu_stylesheet
                 obj.setStyleSheet(_menu_stylesheet(config_module.load_readonly().appearance))
@@ -155,10 +173,32 @@ class _ChromeFilter(QObject):
                     obj.setHorizontalScrollBar(CustomScrollBar(Qt.Horizontal, extent=10))
             return False
         b = self.bubble
-        if b is not None and b.isVisible():
-            if t in _HIDE_TYPES or (t == QEvent.Leave and obj is b.source):
-                b.hide()
+        try:
+            if b is not None and b.isVisible():
+                if t in _HIDE_TYPES or (t == QEvent.Leave and obj is b.source) or \
+                        (t == QEvent.Hide and obj is b.source):
+                    b.hide()
+        except RuntimeError:        # its window was closed (and the bubble with it)
+            self.bubble = None
         return False
+
+    def bubble_host(self):
+        try:
+            return self.bubble.parentWidget() if self.bubble is not None else None
+        except RuntimeError:
+            self.bubble = None
+            return None
+
+    def _bubble(self) -> ToolTipBubble:
+        """The bubble, made again if the window it lived in was closed."""
+        try:
+            if self.bubble is not None:
+                self.bubble.isVisible()
+                return self.bubble
+        except RuntimeError:
+            pass
+        self.bubble = ToolTipBubble()
+        return self.bubble
 
 
 _filter = None
@@ -172,7 +212,10 @@ def uninstall() -> None:
     if app is not None:
         app.removeEventFilter(_filter)
     if _filter.bubble is not None:
-        _filter.bubble.hide()
+        try:
+            _filter.bubble.hide()
+        except RuntimeError:
+            pass
     _filter = None
 
 

@@ -501,7 +501,7 @@ class VideoPreviewContent(QWidget):
         # Rounds the VIDEO's own corners to match its frame's border,
         # which was already rounded while the video itself stayed
         # sharp-cornered inside it -- reported directly. MpvVideoWidget
-        # is a QOpenGLWidget, so a normal paintEvent-based rounded clip
+        # used to be a QOpenGLWidget, so a normal paintEvent-based rounded clip
         # doesn't apply to its own GL-rendered content; setMask() with a
         # QRegion works at the native surface level regardless of how
         # the content was drawn, which is why that's used here instead.

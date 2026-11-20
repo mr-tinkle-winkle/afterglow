@@ -115,17 +115,12 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        # The video previewer's player is a QOpenGLWidget. The first time a
-        # GL widget joins a window, Qt has to destroy and re-create the
-        # window's native surface to make it GL-capable -- the whole app
-        # visibly vanished and came back the first time a preview opened.
-        # A 1x1 GL widget present from the start makes the window GL-capable
-        # before it's ever shown, so that never happens.
-        from PySide6.QtOpenGLWidgets import QOpenGLWidget
-        self._gl_warmup = QOpenGLWidget(central)
-        self._gl_warmup.setGeometry(0, 0, 0, 0)
-        self._gl_warmup.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self._gl_warmup.lower()
+        # No OpenGL widget in this window, ever (there used to be a 0x0 one
+        # here, to pre-empt the surface switch the previewer's GL video
+        # widget caused): one GL widget makes Qt composite the whole window
+        # through OpenGL on every repaint -- see gui/mpv_widget.py. The
+        # video player renders in software now; tests/test_theme_perf.py
+        # checks the window stays a raster surface.
         # App-wide background -- always wired in (same pattern as
         # VideoCard's card_background()/accent(): Theme itself decides
         # whether this is Afterglow's fixed color or a live KDE-palette

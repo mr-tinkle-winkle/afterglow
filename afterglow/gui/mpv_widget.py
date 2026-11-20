@@ -10,39 +10,57 @@ fundamentally differently there. Since fixing the earlier Qt
 platform-plugin loading issue means this app can now actually run as a
 native Wayland client (rather than failing to start at all), wid
 embedding is not a safe bet here. mpv's render API sidesteps the question
-entirely: it just draws into an OpenGL context Qt hands it, and doesn't
-care what's ultimately hosting that context on either backend.
+entirely: it draws into whatever target it is handed (originally an OpenGL
+context, now a memory buffer -- see below), whatever is hosting it.
 
-NOTE: the actual on-screen rendering in this widget could not be tested
-in the sandbox this was built in (no display/GPU available there) --
-what WAS verified directly: mpv's underlying playback control (load,
-pause/play, absolute seeking, position/duration tracking via
-observe_property) all work correctly using mpv's headless vo=null output,
-which exercises everything except the actual GL draw calls in paintGL().
-If the video area renders blank on your machine despite controls working,
-that narrows the problem specifically to the OpenGL/proc-address wiring
-in initializeGL()/paintGL() below, not the playback logic around it.
+SOFTWARE RENDERING (since 2026-11): mpv draws each frame into a plain
+memory buffer (libmpv's "sw" render API) on a background thread, and this
+widget -- an ordinary QWidget -- paints that image. It used to be a
+QOpenGLWidget. A single OpenGL widget anywhere in a window switches Qt to
+compositing the WHOLE window through OpenGL on every repaint, for the rest
+of the session (and MainWindow kept a hidden 0x0 GL widget from startup so
+the switch wouldn't make the window flicker). Every repaint of anything --
+a hover, a tooltip, a theme animation frame -- then paid for a full-window
+GL composite and a vsync-blocking buffer swap: measured 19% CPU to repaint
+a 50x50 square 12 times a second, 3% without. With the themes' animations
+that became the app-wide lag. mpv's software renderer costs 2-5 ms per
+frame (measured, preview to 1440p size) off the GUI thread, and the window
+stays a plain raster window.
 """
 from __future__ import annotations
 
+import ctypes
 import locale
+import threading
 
-from PySide6.QtCore import Signal, QTimer, Qt
-from PySide6.QtGui import QOpenGLContext
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
+import numpy as np
+from PySide6.QtCore import Signal, QTimer, Qt, QRectF
+from PySide6.QtGui import QImage, QPainter, QColor
+from PySide6.QtWidgets import QWidget
 
 import mpv
 
-
-def _get_proc_address(_ctx, name: bytes) -> int:
-    glctx = QOpenGLContext.currentContext()
-    if glctx is None:
-        return 0
-    addr = glctx.getProcAddress(name.decode("utf-8"))
-    return int(addr) if addr else 0
+# libmpv render.h parameter ids for the software renderer (python-mpv 1.0.x
+# doesn't list them, so the parameter array is built here directly)
+_SW_SIZE, _SW_FORMAT, _SW_STRIDE, _SW_POINTER = 17, 18, 19, 20
 
 
-class MpvVideoWidget(QOpenGLWidget):
+def _sw_render(ctx: "mpv.MpvRenderContext", width: int, height: int, stride: int, pointer: int) -> None:
+    size = (ctypes.c_int * 2)(width, height)
+    fmt = ctypes.c_char_p(b"bgr0")            # = QImage.Format_RGB32 on little-endian
+    st = ctypes.c_size_t(stride)
+    params = (mpv.MpvRenderParam * 5)()
+    for i, (tid, data) in enumerate(((_SW_SIZE, ctypes.cast(size, ctypes.c_void_p)),
+                                     (_SW_FORMAT, ctypes.cast(fmt, ctypes.c_void_p)),
+                                     (_SW_STRIDE, ctypes.cast(ctypes.pointer(st), ctypes.c_void_p)),
+                                     (_SW_POINTER, ctypes.c_void_p(pointer)),
+                                     (0, ctypes.c_void_p()))):
+        params[i].type_id = tid
+        params[i].data = data
+    mpv._mpv_render_context_render(ctx._handle, params)
+
+
+class MpvVideoWidget(QWidget):
     """
     Small GUI-friendly surface over mpv -- editor_page.py talks to this,
     not to mpv's own API directly, so mpv-specific details stay contained
@@ -53,9 +71,11 @@ class MpvVideoWidget(QOpenGLWidget):
     duration_known = Signal(float)     # fires once when duration becomes available
     playback_ended = Signal()
     clicked = Signal()                 # left-click on the video, or Space while it has focus -- toggle play/pause
+    _frame_ready = Signal()            # render thread -> GUI thread: a new image is in self._frame
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)    # paintEvent covers every pixel
         # 120, not 300 -- this floor propagates up through EditorPage into
         # MainWindow's own minimum height, and 300 was the single largest
         # remaining contributor once Settings became scrollable.
@@ -94,18 +114,23 @@ class MpvVideoWidget(QOpenGLWidget):
             # behaves the same as it would from any other paused state.
             keep_open="yes",
         )
-        self._render_ctx: "mpv.MpvRenderContext | None" = None
         self._duration_reported = False
 
-        # Stored as an instance attribute, not a throwaway inline
-        # expression in initializeGL() -- ctypes function-pointer callback
-        # objects need something on the Python side to keep them alive for
-        # as long as the C/mpv side might call them. If nothing holds a
-        # reference, Python can garbage-collect the wrapper while mpv
-        # still has the raw function pointer, producing an intermittent,
-        # very hard-to-diagnose crash later. Keeping it on self for the
-        # widget's whole lifetime avoids that class of bug entirely.
-        self._get_proc_address_cfunc = mpv.MpvGlGetProcAddressFn(_get_proc_address)
+        # The software render context exists from the start (no GL context to
+        # wait for), so the old "first frame announced before anyone listened"
+        # race of the GL version can't happen. Frames are rendered on
+        # _render_loop's thread whenever mpv says one is ready
+        # (update_cb, called on mpv's thread) or the size changed.
+        self._render_ctx = mpv.MpvRenderContext(self._mpv, "sw")
+        self._frame: "tuple[QImage, np.ndarray] | None" = None   # latest image + the buffer it wraps
+        self._frame_lock = threading.Lock()
+        self._target = (0, 0, 1.0)            # pixel width, height, device pixel ratio
+        self._wake = threading.Event()
+        self._stop = False
+        self._frame_ready.connect(self.update, Qt.QueuedConnection)
+        self._render_ctx.update_cb = self._wake.set
+        self._render_thread = threading.Thread(target=self._render_loop, name="afterglow-mpv-render", daemon=True)
+        self._render_thread.start()
 
         # mpv's property-observer callbacks fire on mpv's own internal
         # thread, not Qt's. Signals are emitted directly from that thread
@@ -135,54 +160,71 @@ class MpvVideoWidget(QOpenGLWidget):
         self._mpv.observe_property("duration", self._on_duration)
         self._mpv.observe_property("eof-reached", self._on_eof)
 
-    def initializeGL(self) -> None:
-        self._render_ctx = mpv.MpvRenderContext(
-            self._mpv, "opengl",
-            opengl_init_params={
-                # Must be an actual ctypes function pointer, not a plain
-                # Python callable -- python-mpv's MpvOpenGLInitParams
-                # structure declares this field's type as
-                # MpvGlGetProcAddressFn (a CFUNCTYPE), and assigning a bare
-                # Python function to a ctypes Structure field of function-
-                # pointer type doesn't implicitly convert it. This was the
-                # actual crash: "expected CFunctionType instance, got
-                # function". Confirmed directly against python-mpv 1.0.8's
-                # source (mpv.py) before applying this.
-                "get_proc_address": self._get_proc_address_cfunc,
-            },
-        )
-        self._render_ctx.update_cb = self.update
+    # ------------------------------------------------------------ rendering
 
-        # Covers a startup race: Qt only calls initializeGL() lazily, on
-        # this widget's first actual paint -- which can land either before
-        # or after load() has already told mpv to start decoding.
-        # update_cb is what mpv calls to say "a new frame is ready,
-        # please repaint", but if mpv had already produced (and tried to
-        # announce) its first frame before update_cb existed above, that
-        # one announcement is simply lost -- nothing was listening yet.
-        # Combined with the matching self.update() scheduled from load()
-        # below (for the opposite ordering, where GL isn't initialized
-        # yet when load() runs), this means at least one repaint always
-        # happens shortly after BOTH "GL is ready" and "mpv has a frame"
-        # are true, regardless of which happened first. This is the
-        # mechanism behind the reported first-play black screen: video
-        # controls (audio, position/duration, the scrubber) were
-        # confirmed unaffected since they don't go through update_cb at
-        # all, only the actual GL draw was ever missing.
-        self.update()
+    def _render_loop(self) -> None:
+        """mpv's frames, drawn into a buffer on this thread. One image is
+        kept (the latest); the GUI thread only paints it."""
+        ctx = self._render_ctx
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            if self._stop:
+                return
+            width, height, dpr = self._target
+            if width <= 0 or height <= 0:
+                continue
+            try:
+                ctx.update()                    # (clears mpv's "frame ready" flag)
+                stride = (width * 4 + 63) & ~63
+                buf = np.empty((height, stride), np.uint8)
+                _sw_render(ctx, width, height, stride, buf.ctypes.data)
+            except Exception:  # noqa: BLE001 -- a frame lost, never the thread
+                if self._stop:
+                    return
+                continue
+            image = QImage(buf.data, width, height, stride, QImage.Format_RGB32)
+            image.setDevicePixelRatio(dpr)
+            with self._frame_lock:
+                self._frame = (image, buf)
+            try:
+                self._frame_ready.emit()
+            except RuntimeError:
+                return                          # the widget is gone
 
-    def paintGL(self) -> None:
-        if self._render_ctx is None:
-            return
-        factor = self.devicePixelRatioF()
-        self._render_ctx.render(
-            flip_y=True,
-            opengl_fbo={
-                "w": int(self.width() * factor),
-                "h": int(self.height() * factor),
-                "fbo": self.defaultFramebufferObject(),
-            },
-        )
+    def _request_frame(self) -> None:
+        dpr = self.devicePixelRatioF()
+        self._target = (max(0, int(round(self.width() * dpr))), max(0, int(round(self.height() * dpr))), dpr)
+        self._wake.set()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._request_frame()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._request_frame()
+
+    def update(self, *args) -> None:
+        # (kept for callers that ask for a repaint after loading: the
+        # previous GL widget re-rendered on update(); here a new frame is
+        # requested from the render thread as well)
+        if not args:
+            self._wake.set()
+        super().update(*args)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(0, 0, 0))
+        with self._frame_lock:
+            frame = self._frame
+        if frame is not None:
+            image = frame[0]
+            size = image.deviceIndependentSize()
+            x = (self.width() - size.width()) / 2
+            y = (self.height() - size.height()) / 2
+            p.drawImage(QRectF(x, y, size.width(), size.height()), image)
+        p.end()
 
     # ------------------------------------------------------------ playback control
 
@@ -249,7 +291,7 @@ class MpvVideoWidget(QOpenGLWidget):
         was_paused = self._mpv.pause
         self._mpv.play(path)
         self._mpv.pause = was_paused
-        self.update()
+        self._wake.set()
 
     def play(self) -> None:
         self._mpv.pause = False
@@ -306,6 +348,11 @@ class MpvVideoWidget(QOpenGLWidget):
         """Call before the widget/app is destroyed -- mpv holds real
         native resources (decoder threads, GL context state) that need
         explicit teardown, not just Python garbage collection."""
+        self._stop = True
+        self._wake.set()
+        thread = getattr(self, "_render_thread", None)
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
         if self._render_ctx is not None:
             self._render_ctx.free()
             self._render_ctx = None

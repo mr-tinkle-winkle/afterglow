@@ -3,7 +3,14 @@ App-wide: the mouse wheel never changes a selection box (QComboBox,
 including QFontComboBox) or a number box (any QAbstractSpinBox) -- it's too easy to change a setting by accident
 while scrolling a page. The wheel event is handed to the box's parent
 instead, so the surrounding page still scrolls as if the box weren't
-there. Installed once on the QApplication (see install()).
+there.
+
+The guard is attached to each box (and its line edit) when the box is
+polished -- app_chrome's filter sees every widget's Polish event and calls
+guard_widget(). It used to be an application-wide event filter: a second
+Python function called for every single event in the app (27,000 calls in
+three seconds of switching pages), which is pure overhead on every hover,
+paint and keypress.
 """
 from __future__ import annotations
 
@@ -43,9 +50,24 @@ _guard = None
 
 
 def install() -> None:
+    """Make the guard (attached per box by guard_widget)."""
     global _guard
     app = QApplication.instance()
     if app is None or _guard is not None:
         return
     _guard = _ComboWheelGuard(app)
-    app.installEventFilter(_guard)
+
+
+def guard_widget(widget) -> None:
+    """Called for every polished widget: a combo / spin box (or the line
+    edit inside one) gets the guard."""
+    if _guard is None:
+        return
+    target = widget
+    if not isinstance(widget, (QComboBox, QAbstractSpinBox)):
+        parent = widget.parentWidget()
+        if not isinstance(parent, (QComboBox, QAbstractSpinBox)):
+            return
+    if not target.property("_afterglow_wheel_guard"):
+        target.setProperty("_afterglow_wheel_guard", True)
+        target.installEventFilter(_guard)

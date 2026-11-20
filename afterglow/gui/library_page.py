@@ -314,6 +314,7 @@ class _VideoGridTab(QWidget):
         # Signature of what the grid currently shows -- see refresh().
         self._last_signature = None
         self._card_rows: dict = {}          # video id -> the signature row its current card was built from
+        self._refresh_held = False          # a refresh asked for while a card was being renamed
         self._pool: dict = {}               # video id -> (hidden card, its row): see _plan_cards
         self._pending_signature = None
 
@@ -758,6 +759,12 @@ class _VideoGridTab(QWidget):
           the end, so the old grid stays visible (no half-built flash).
         loading_changed(True/False) brackets the whole thing, driving the
         sidebar Library icon's darkening."""
+        if any(c.is_renaming() for c in self._cards):
+            # A card is being renamed: rebuilding it would close the box mid-word.
+            # Held until the rename ends (the card's `renamed` signal refreshes).
+            self._refresh_held = True
+            return
+        self._refresh_held = False
         if self._refresh_in_progress:
             self._refresh_pending = True
             return

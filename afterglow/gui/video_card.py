@@ -1681,10 +1681,16 @@ class VideoCard(QWidget):
         """Triggered by the context menu's Rename action -- edits the
         title INLINE on the card itself instead of opening a separate
         dialog window, per the direct request (same technique as the
-        video previewer's own click-to-edit title). Autosaves the
-        current text once a second while editing, in addition to
-        committing on Enter or clicking away (both go through
-        CustomLineEdit's editingFinished)."""
+        video previewer's own click-to-edit title). Saves on Enter or on
+        clicking away (CustomLineEdit's editingFinished); Escape cancels.
+
+        It used to also autosave the text once a second while typing.
+        rename_video() renames the FILE as well, which changes the DB,
+        which makes the Library refresh -- and that refresh rebuilt this
+        card, closing the box mid-word with a half-typed name already
+        saved. Nothing is saved now until the rename is confirmed, and
+        the Library holds its refreshes while a card is being renamed
+        (_VideoGridTab.refresh)."""
         if self._title_edit is not None:
             return  # already editing
         info_layout = self.title_label.parentWidget().layout()
@@ -1694,15 +1700,10 @@ class VideoCard(QWidget):
         self._title_edit = CustomLineEdit(self._video.title)
         self._title_edit.setFixedWidth(self.title_label.width())
         self._title_edit.editingFinished.connect(self._commit_title_edit)
+        self._title_edit.installEventFilter(self)          # Escape = cancel
         info_layout.insertWidget(index, self._title_edit)
         self._title_edit.setFocus()
         self._title_edit.selectAll()
-
-        self._last_saved_title = self._video.title
-        self._title_autosave_timer = QTimer(self)
-        self._title_autosave_timer.setInterval(1000)
-        self._title_autosave_timer.timeout.connect(self._autosave_title)
-        self._title_autosave_timer.start()
 
         # App-wide, not just this card's own mousePressEvent -- reported
         # directly that "click off to save" only worked for a click on
@@ -1714,7 +1715,13 @@ class VideoCard(QWidget):
         # only a genuinely app-wide filter sees every click everywhere.
         QApplication.instance().installEventFilter(self)
 
+    def is_renaming(self) -> bool:
+        return self._title_edit is not None
+
     def eventFilter(self, obj, event) -> bool:
+        if obj is self._title_edit and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self._commit_title_edit(cancel=True)
+            return True
         if event.type() == QEvent.MouseButtonPress and self._title_edit is not None:
             global_pos = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
             local_to_edit = self._title_edit.mapFromGlobal(global_pos)
@@ -1722,28 +1729,21 @@ class VideoCard(QWidget):
                 self._commit_title_edit()
         return super().eventFilter(obj, event)
 
-    def _autosave_title(self) -> None:
-        """Runs once a second while editing -- persists the CURRENT
-        text to the DB without emitting `renamed` (which would trigger
-        a full grid refresh via _VideoGridTab.refresh() and destroy
-        this very edit widget mid-keystroke). Only the final commit
-        (_commit_title_edit, below) emits that, once editing is
-        actually done."""
-        if self._title_edit is None:
-            return
-        current = self._title_edit.text().strip()
-        if current and current != self._last_saved_title:
-            self._video = library.rename_video(self.video_id, title=current)
-            self._last_saved_title = current
-
-    def _commit_title_edit(self) -> None:
+    def _commit_title_edit(self, cancel: bool = False) -> None:
         if self._title_edit is None:
             return
         QApplication.instance().removeEventFilter(self)
-        self._title_autosave_timer.stop()
-        new_title = self._title_edit.text().strip()
-        if new_title and new_title != self._video.title:
-            self._video = library.rename_video(self.video_id, title=new_title)
+        edit = self._title_edit
+        try:
+            edit.editingFinished.disconnect(self._commit_title_edit)   # removing it would fire it again
+        except (RuntimeError, TypeError):
+            pass
+        new_title = edit.text().strip()
+        if not cancel and new_title and new_title != self._video.title:
+            try:
+                self._video = library.rename_video(self.video_id, title=new_title)
+            except Exception as e:  # noqa: BLE001 -- e.g. a file by that name already exists
+                show_message(self, "Rename Failed", str(e))
 
         info_layout = self._title_edit.parentWidget().layout()
         index = info_layout.indexOf(self._title_edit)
