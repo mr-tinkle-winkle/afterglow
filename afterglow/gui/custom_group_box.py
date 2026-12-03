@@ -30,7 +30,7 @@ rendered content.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QPainter, QColor
+from PySide6.QtGui import QPainter, QColor, QRegion
 from PySide6.QtWidgets import QWidget, QVBoxLayout
 
 from .. import config as config_module
@@ -113,6 +113,22 @@ class CustomGroupBox(QWidget):
         radius = min(radius, rect.height() / 2, rect.width() / 2) if radius else 0
         path = rounded_rect_path(rect, radius) if radius else None
 
+        font = painter.font()
+        font.setBold(True)
+        gap_rect = None
+        if self._title:
+            from PySide6.QtGui import QFontMetrics
+            text_width = QFontMetrics(font).horizontalAdvance(self._title)
+            gap_rect = QRectF(rect.x() + 8, 0, text_width + 8, _TITLE_HEIGHT)
+            # The border line is left out behind the title (like a native
+            # QGroupBox's notch) by clipping it away -- NOT by painting a
+            # patch of the palette's window colour over it: that colour is
+            # the desktop's (e.g. near-black under a dark Plasma scheme),
+            # not the themed page's, so titles showed on black boxes.
+            painter.save()
+            clip = QRegion(self.rect()).subtracted(QRegion(gap_rect.toAlignedRect()))
+            painter.setClipRegion(clip)
+
         pen = painter.pen()
         pen.setColor(self._theme.accent())
         pen.setWidthF(2)
@@ -123,22 +139,9 @@ class CustomGroupBox(QWidget):
         else:
             painter.drawRect(rect)
 
-        if self._title:
-            # A small punched-out gap behind the title text, same idea
-            # as a native QGroupBox's title notch in its own top border
-            # -- filled with the WINDOW/page background (approximated
-            # here as the parent widget's own palette window color,
-            # since these boxes sit directly on a plain settings page)
-            # so the border line doesn't visibly run behind the text.
-            font = painter.font()
-            font.setBold(True)
+        if gap_rect is not None:
+            painter.restore()
             painter.setFont(font)
-            from PySide6.QtGui import QFontMetrics
-            fm = QFontMetrics(font)
-            text_width = fm.horizontalAdvance(self._title)
-            gap_rect = QRectF(rect.x() + 8, 0, text_width + 8, _TITLE_HEIGHT)
-            bg = self.palette().window().color()
-            painter.fillRect(gap_rect, bg)
             painter.setPen(QColor(self._appearance.card_text_color))
             painter.drawText(gap_rect.adjusted(4, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self._title)
         painter.end()

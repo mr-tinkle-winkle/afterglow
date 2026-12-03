@@ -50,6 +50,18 @@ _ICON_LOCATIONS = [
 _NEW_CATEGORY_DATA = "__new_category__"
 
 
+def _notify_filter_display_changed(widget) -> None:
+    """Ask the Library to redraw its cards: a filter's icon / outline colour
+    is part of every card that has the filter."""
+    win = widget.window()
+    page = getattr(win, "library_page", None)
+    if page is not None:
+        try:
+            page.refresh()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class _TagIconRow(QFrame):
     def __init__(self, tag_id: int, tag_name: str, icon_path: str | None,
                  category_id: int | None, categories: list[tuple[int, str]],
@@ -96,6 +108,7 @@ class _TagIconRow(QFrame):
         self.outline_color_edit.setPlaceholderText("(default)")
         self.outline_color_edit.setMaxLength(9)
         self.outline_color_edit.setFixedWidth(80)
+        self.outline_color_edit.editingFinished.connect(self._store_outline_color)
         row.addWidget(self.outline_color_edit)
         outline_pick_btn = CustomButton("Outline...")
         outline_pick_btn.clicked.connect(self._pick_outline_color)
@@ -156,11 +169,30 @@ class _TagIconRow(QFrame):
             self.icon_path = path
             self.icon_preview.setText(self._icon_summary())
             self._update_icon_thumb()
+            self._store_icon()
 
     def _clear_icon(self) -> None:
         self.icon_path = ""
         self.icon_preview.setText(self._icon_summary())
         self._update_icon_thumb()
+        self._store_icon()
+
+    # Each row writes its own changes to the library straight away. They used
+    # to be written only by the Settings page's auto-save -- but this page
+    # rebuilds its rows every time Settings is opened (refresh_dynamic_lists),
+    # and the rebuilt rows' buttons were never connected to the auto-save, so
+    # an icon picked after the first visit showed in the row and was then lost
+    # ("adding filter pictures doesn't save anymore").
+    def _store_icon(self) -> None:
+        library.set_tag_icon(self.tag_id, self.icon_path or None)
+        _notify_filter_display_changed(self)
+
+    def _store_outline_color(self) -> None:
+        text = self.outline_color_edit.text().strip()
+        if text and not QColor(text).isValid():
+            return                       # an unfinished / invalid colour: kept in the box, not stored
+        library.set_tag_outline_color(self.tag_id, text or None)
+        _notify_filter_display_changed(self)
 
     def _pick_outline_color(self) -> None:
         current = QColor(self.outline_color_edit.text().strip())
@@ -169,6 +201,7 @@ class _TagIconRow(QFrame):
         color = get_color(current, self, "Choose Outline Color")
         if color.isValid():
             self.outline_color_edit.setText(color.name())
+            self._store_outline_color()
 
     def _rename(self) -> None:
         new_name, ok = get_text(self, "Rename Filter", "Filter name:", text=self.tag_name)

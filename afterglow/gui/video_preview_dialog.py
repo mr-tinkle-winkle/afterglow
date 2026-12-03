@@ -97,6 +97,27 @@ def _video_aspect_of(path) -> float:
     return 16 / 9
 
 
+_ASPECT_CACHE: "dict[str, float]" = {}
+
+
+def _known_aspect(video) -> float:
+    """The clip's aspect without opening the video: from an earlier probe, or
+    the size of its Library thumbnail (only the image header is read)."""
+    cached = _ASPECT_CACHE.get(str(video.path))
+    if cached:
+        return cached
+    thumb = getattr(video, "thumb_cache_path", None)
+    if thumb:
+        try:
+            from PySide6.QtGui import QImageReader
+            size = QImageReader(str(thumb)).size()
+            if size.width() > 0 and size.height() > 0:
+                return size.width() / size.height()
+        except Exception:  # noqa: BLE001
+            pass
+    return 16 / 9
+
+
 class _CardBox(QWidget):
     """A plain rounded, card_background()-colored box -- used for both
     the title/info header and the transport "protrusion" below the
@@ -656,32 +677,51 @@ class VideoPreviewContent(QWidget):
         self.speed_spin.setValue(1.0)
         self.speed_spin.blockSignals(False)
         self.video_widget.set_speed(1.0)
-        # The FIRST video ever loaded into a fresh MpvVideoWidget triggers
-        # its own internal "reload 150ms later" workaround for a known
-        # black-screen bug (see mpv_widget.py's _reload_first_video) --
-        # that reload re-issues the play command for the same file,
-        # which if playback had ALREADY started (our own explicit
-        # play() below) would briefly overlap the original audio with
-        # the reload's own restart of it, reported directly as "doubles
-        # up on the audio... jarring." Delaying our own play() call
-        # past that 150ms window (only on the very first load -- later
-        # loads, e.g. via Prev/Next, never trigger that workaround
-        # again) means there's only ever ONE play command in flight by
-        # the time audio actually starts, not two overlapping ones.
-        self._video_aspect = _video_aspect_of(video.path)
+        # The player opens right away: the box is laid out with the aspect
+        # already known (cache / the Library thumbnail, else 16:9) and the
+        # video area shows a loading indicator; the file itself is probed and
+        # handed to mpv only once the overlay has been painted (see
+        # VideoPreviewOverlay.paintEvent -> start_pending_media). Before,
+        # all of it ran before anything appeared -- "takes a second ... it
+        # should at least open a buffering previewer immediately".
+        self._video_aspect = _known_aspect(video)
         self._fit_video_frame()
         self.aspect_changed.emit()
-        is_first_load_ever = not self.video_widget._first_load_done
-        self._setup_overlay(video)
-        self.video_widget.load(video.path, self._overlay_files, self._overlay_graph())
-        self.video_widget.set_volume(self.volume_slider.value())
-        if is_first_load_ever:
-            QTimer.singleShot(200, self.video_widget.play)
+        if not hasattr(self, "_overlay_files"):
+            self._overlay_files = []
+            self._overlay_sidecar = None
+        self._media_token = getattr(self, "_media_token", 0) + 1
+        self._pending_media = self._media_token
+        self.video_widget.set_loading(True)
+        if self._media_started_once:
+            QTimer.singleShot(0, self.start_pending_media)        # prev/next: the overlay is already up
         else:
-            self.video_widget.play()
+            QTimer.singleShot(250, self.start_pending_media)      # fallback if no paint arrives
         self.play_pause_btn.setChecked(True)
         self._update_time_label()
         self._update_neighbor_buttons()
+
+    _media_started_once = False
+    _pending_media = 0
+
+    def start_pending_media(self) -> None:
+        """Probe the clip and start it in mpv (deferred part of _load_video)."""
+        token = self._pending_media
+        if not token or self._shut_down:
+            return
+        self._pending_media = 0
+        self._media_started_once = True
+        video = self._video
+        aspect = _video_aspect_of(video.path)
+        _ASPECT_CACHE[str(video.path)] = aspect
+        if abs(aspect - self._video_aspect) > 1e-3:
+            self._video_aspect = aspect
+            self._fit_video_frame()
+            self.aspect_changed.emit()
+        self._setup_overlay(video)
+        self.video_widget.load(video.path, self._overlay_files, self._overlay_graph())
+        self.video_widget.set_volume(self.volume_slider.value())
+        self.video_widget.play()
 
     # ------------------------------------------------------------ input overlay
 
@@ -1421,15 +1461,11 @@ class VideoPreviewOverlay(QWidget):
     completely normal mousePressEvent within the SAME window rather
     than needing any cross-window event filter.
 
-    Fades in quickly (FADE_IN_MS) when shown and fades out at a
-    normal, more noticeable speed (FADE_OUT_MS) before actually
-    closing -- "fade in very quickly as to be responsive... fade out,
-    this one can be at normal speed." Both via one QGraphicsOpacityEffect
-    on the overlay itself (covers the scrim AND the content box
-    together, so they fade as one unit)."""
+    Appears at once (no fade-in: the clip loads after the first paint,
+    behind a loading indicator) and fades out (FADE_OUT_MS) before
+    actually closing, via a QGraphicsOpacityEffect attached only then."""
 
     closed = Signal()
-    FADE_IN_MS = 90
     FADE_OUT_MS = 220
 
     def __init__(self, video: "library.Video", neighbor_provider=None, parent=None):
@@ -1440,9 +1476,11 @@ class VideoPreviewOverlay(QWidget):
         self.content.aspect_changed.connect(self._layout_content)
         self.setFocusPolicy(Qt.StrongFocus)
 
-        self._opacity_effect = QGraphicsOpacityEffect(self)
-        self._opacity_effect.setOpacity(0.0)
-        self.setGraphicsEffect(self._opacity_effect)
+        # No fade-in: the overlay appears at full opacity on the very next
+        # frame. The opacity effect (which renders the whole overlay into an
+        # offscreen pixmap on every repaint) is attached only for the
+        # fade-out (close_overlay).
+        self._opacity_effect: "QGraphicsOpacityEffect | None" = None
         self._fade_anim: QPropertyAnimation | None = None
 
     def _layout_content(self) -> None:
@@ -1481,7 +1519,6 @@ class VideoPreviewOverlay(QWidget):
         super().showEvent(event)
         self._layout_content()
         self.setFocus()
-        self._animate_opacity(0.0, 1.0, self.FADE_IN_MS)
         # While the preview is open, every key goes to it -- not to whatever
         # widget happens to hold focus (after leaving fullscreen, focus used
         # to land back on the page behind, so Space/arrows drove that).
@@ -1510,6 +1547,9 @@ class VideoPreviewOverlay(QWidget):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 140))  # semi-transparent scrim over the page behind it
         painter.end()
+        if self.content._pending_media and not self.content._media_started_once:
+            # the shell is on screen now: load the clip on the next turn of the event loop
+            QTimer.singleShot(0, self.content.start_pending_media)
 
     def mousePressEvent(self, event) -> None:
         # If a title edit is in progress, commit it explicitly first --
@@ -1566,6 +1606,10 @@ class VideoPreviewOverlay(QWidget):
         if immediate:
             self._finish_close()
             return
+        if self._opacity_effect is None:
+            self._opacity_effect = QGraphicsOpacityEffect(self)
+            self._opacity_effect.setOpacity(1.0)
+            self.setGraphicsEffect(self._opacity_effect)
         self._animate_opacity(self._opacity_effect.opacity(), 0.0, self.FADE_OUT_MS, on_finished=self._finish_close)
 
     def _finish_close(self) -> None:

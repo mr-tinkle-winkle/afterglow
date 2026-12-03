@@ -175,7 +175,7 @@ class MpvVideoWidget(QWidget):
             if width <= 0 or height <= 0:
                 continue
             try:
-                ctx.update()                    # (clears mpv's "frame ready" flag)
+                new_frame = ctx.update()        # (clears mpv's "frame ready" flag)
                 stride = (width * 4 + 63) & ~63
                 buf = np.empty((height, stride), np.uint8)
                 _sw_render(ctx, width, height, stride, buf.ctypes.data)
@@ -187,6 +187,8 @@ class MpvVideoWidget(QWidget):
             image.setDevicePixelRatio(dpr)
             with self._frame_lock:
                 self._frame = (image, buf)
+                if new_frame and self._file_loaded:
+                    self._video_shown = True     # a frame of the loaded file (not mpv's idle black)
             try:
                 self._frame_ready.emit()
             except RuntimeError:
@@ -213,18 +215,71 @@ class MpvVideoWidget(QWidget):
             self._wake.set()
         super().update(*args)
 
+    # ---- loading indicator: shown from set_loading(True) until the first
+    # frame of the file arrives (the previewer opens before the clip is
+    # loaded, see video_preview_dialog.VideoPreviewContent._load_video)
+    _loading = False
+    _loading_timer = None
+    _file_loaded = False        # load() was called
+    _video_shown = False        # a frame of that file has been rendered
+    _loading_since = 0.0
+
+    def set_loading(self, on: bool) -> None:
+        self._loading = on
+        if on:
+            import time as _time
+            self._loading_since = _time.monotonic()
+            with self._frame_lock:
+                self._frame = None       # the previous clip's last frame must not linger
+                self._video_shown = False
+            if self._loading_timer is None:
+                self._loading_timer = QTimer(self)
+                self._loading_timer.setInterval(40)
+                self._loading_timer.timeout.connect(lambda: QWidget.update(self))
+            self._loading_timer.start()
+        elif self._loading_timer is not None:
+            self._loading_timer.stop()
+        QWidget.update(self)
+
+    @property
+    def is_loading(self) -> bool:
+        return self._loading
+
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(0, 0, 0))
         with self._frame_lock:
             frame = self._frame
-        if frame is not None:
+            shown = self._video_shown
+        if self._loading and shown:
+            self.set_loading(False)
+        if frame is not None and not self._loading:
             image = frame[0]
             size = image.deviceIndependentSize()
             x = (self.width() - size.width()) / 2
             y = (self.height() - size.height()) / 2
             p.drawImage(QRectF(x, y, size.width(), size.height()), image)
+        elif self._loading:
+            self._paint_spinner(p)
         p.end()
+
+    def _paint_spinner(self, p: QPainter) -> None:
+        import math as _math
+        import time as _time
+        from PySide6.QtGui import QPen
+        p.setRenderHint(QPainter.Antialiasing)
+        r = max(8.0, min(22.0, min(self.width(), self.height()) * 0.06))
+        c = QRectF(self.width() / 2 - r, self.height() / 2 - r, 2 * r, 2 * r)
+        pen = QPen(QColor(255, 255, 255, 60), max(2.0, r / 5))
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawEllipse(c)
+        pen.setColor(QColor(255, 255, 255, 220))
+        p.setPen(pen)
+        t = _time.monotonic() - self._loading_since
+        start = int((-t * 360 * 1.2) % 360 * 16)
+        span = int((70 + 50 * _math.sin(t * 3)) * 16)
+        p.drawArc(c, start, span)
 
     # ------------------------------------------------------------ playback control
 
@@ -235,24 +290,17 @@ class MpvVideoWidget(QWidget):
         are RESET on every load, so a clip without an overlay never inherits
         the previous clip's."""
         self._duration_reported = False
+        with self._frame_lock:
+            self._video_shown = False
+            self._file_loaded = True
         self.set_overlay(overlay_files or [], overlay_graph if overlay_files else "")
         self._mpv.play(path)
         self._mpv.pause = True  # load paused -- Editor decides whether/when to auto-play
 
-        if not self._first_load_done:
-            self._first_load_done = True
-            # Reported as still showing a black screen on the very first
-            # video played after opening the GUI specifically (not on
-            # subsequent loads), even after two rounds of repaint/seek-
-            # based mitigations aimed at a suspected GL-init/render-
-            # context timing race. Simplest fix, suggested directly:
-            # just request the load a SECOND time. Whatever combination
-            # of timing dropped the first request's frame, a second
-            # request shortly after lands once all of that has already
-            # settled. Only done for the first video of the widget's
-            # lifetime -- later loads aren't affected, and reloading
-            # every time would just add a pointless flicker/reset.
-            QTimer.singleShot(150, lambda p=path: self._reload_first_video(p))
+        self._first_load_done = True
+        # (The GL version reloaded the first file 150 ms later to dodge a
+        # black first frame; the software renderer has no such race, and the
+        # reload restarted playback -- part of the previewer's slow open.)
 
     def set_overlay(self, files: "list[str]", graph: str) -> None:
         """Set the overlay's external files (read when a file is loaded)
@@ -269,29 +317,6 @@ class MpvVideoWidget(QWidget):
             self._mpv["lavfi-complex"] = graph or ""
         except Exception:  # noqa: BLE001
             pass
-
-    def _reload_first_video(self, path: str) -> None:
-        # Preserves whatever play/pause state was ACTUALLY in effect
-        # right before this fires, instead of unconditionally forcing
-        # pause=True -- the previous version did that unconditionally,
-        # which is exactly why the video previewer's autoplay-on-open
-        # "started playing for a moment and then stopped": load()
-        # itself always sets pause=True, VideoPreviewDialog then calls
-        # play() immediately afterward (synchronously, same event-loop
-        # tick), so by the time THIS 150ms-later callback ran, the
-        # real desired state was already "playing" -- but this method
-        # blindly reset it back to paused anyway, undoing that. Reading
-        # self._mpv.pause right here instead of hardcoding a value
-        # means whatever the caller's own play()/pause() calls already
-        # established (Editor's default paused-on-load, or the
-        # previewer's explicit play()) survives this reload exactly as
-        # it was, since this is only meant to work around a black-
-        # screen render bug, not to have an opinion of its own about
-        # play state.
-        was_paused = self._mpv.pause
-        self._mpv.play(path)
-        self._mpv.pause = was_paused
-        self._wake.set()
 
     def play(self) -> None:
         self._mpv.pause = False

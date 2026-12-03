@@ -1217,8 +1217,10 @@ class VideoCard(QWidget):
         if not multi and target_videos[0].is_uploaded:
             copy_link_action = menu.addAction("Copy YouTube Link")
 
-        filters_menu = self._build_filters_menu(menu, target_ids, target_videos)
-        menu.addMenu(filters_menu)
+        # The shared filters panel (the previewer's), opened once the menu has
+        # closed: it stays open while filters are ticked and added -- the old
+        # submenu closed as soon as "+ Add Filter" opened its dialog.
+        filters_action = menu.addAction("Filters..." + (f" ({len(target_ids)})" if multi else ""))
 
         # A single "Edited" checkbox instead of two separate "Mark as
         # Edited"/"Mark as Unedited" actions -- covers both directions
@@ -1251,8 +1253,12 @@ class VideoCard(QWidget):
         delete_action = menu.addAction(f"Delete{count_suffix}")
 
         self.context_menu_opened.emit()
-        chosen = menu.exec(self.mapToGlobal(pos))
+        global_pos = self.mapToGlobal(pos)
+        chosen = menu.exec(global_pos)
         self.context_menu_closed.emit()
+        if chosen == filters_action:
+            self._open_filters_panel(self, set(target_ids), at=global_pos)
+            return
         if edit_action is not None and chosen == edit_action:
             self.edit_requested.emit(self.video_id)
         elif rename_action is not None and chosen == rename_action:
@@ -1296,13 +1302,17 @@ class VideoCard(QWidget):
         copy_a = menu.addAction("Copy Link" + ("s" + suffix if multi else ""))
         all_fav = all(v.favorite for v in videos)
         fav_a = menu.addAction("Unfavorite" if all_fav else "Favorite")
-        menu.addMenu(self._build_filters_menu(menu, target_ids, videos))
+        filters_a = menu.addAction("Filters..." + suffix)
         menu.addSeparator()
         del_a = menu.addAction("Delete from YouTube" + suffix)
         rm_a = menu.addAction("Remove from afterglow" + suffix)
         self.context_menu_opened.emit()
-        chosen = menu.exec(self.mapToGlobal(pos))
+        global_pos = self.mapToGlobal(pos)
+        chosen = menu.exec(global_pos)
         self.context_menu_closed.emit()
+        if chosen == filters_a:
+            self._open_filters_panel(self, set(target_ids), at=global_pos)
+            return
         if chosen is None:
             return
         if chosen == play_a:
@@ -1483,101 +1493,22 @@ class VideoCard(QWidget):
             pass
 
     def _open_filters_menu_for_self(self) -> None:
-        """The "Filters" action button opens the same filter selector the Library's sort popover
-        uses (FiltersPopup), scoped to this one video: ticking a tag adds it, unticking removes it,
-        and the popover stays open until a click lands outside it."""
-        from .filters_popup import FiltersPopup
+        """The card's Filters button: the shared filters panel
+        (preview_filters_panel.open_filters_panel), for this clip."""
         btn = self.sender() if isinstance(self.sender(), QWidget) else self
-        popup = FiltersPopup({self.video_id}, [library.get_video(self.video_id)],
-                             self.tags_changed.emit, self._create_new_filter, parent=self)
-        self.context_menu_opened.emit()                 # no grid rebuild while it is open
-        popup.closed.connect(self.context_menu_closed.emit)
-        popup.show_below(btn)
+        self._open_filters_panel(btn, {self.video_id})
 
-    def _build_filters_menu(self, parent_menu: QMenu, target_ids: set[int],
-                             target_videos: list["library.Video"]) -> QMenu:
-        """Replaces the old single-tag "Add Filter" dialog with a
-        side-opening submenu (hover to open, like the category submenus
-        in the Library's own Filters dropdown) listing every known tag,
-        grouped into the same categories, each as a checkbox: checked
-        when EVERY video in target_ids already has that tag, toggling
-        adds/removes it across all of them at once. A "+" at the bottom
-        creates a brand new tag (globally -- mirrors the Library
-        dropdown's own "+ Add Filter", which also just creates the tag
-        without applying it to anything).
-
-        Used by the right-click menu's Filters entry only; the card's own Filters
-        button opens filters_popup.FiltersPopup (the sorter's selector) instead."""
-        menu = _NonClosingMenu("Filters", parent_menu)
-        menu.setStyleSheet(_menu_stylesheet(self._appearance))
-        tag_icon_paths = library.tag_icons()  # {tag_name: icon_path}, only for tags that have one set
-
-        def make_checkbox(tag: str, target_menu: QMenu) -> None:
-            leading_icon = None
-            icon_path = tag_icon_paths.get(tag)
-            if icon_path and Path(icon_path).exists():
-                pixmap = QPixmap(icon_path)
-                if not pixmap.isNull():
-                    leading_icon = pixmap
-            checkbox = CustomCheckBox(tag, target_menu, leading_icon=leading_icon)
-            checkbox.setChecked(all(tag in v.tags for v in target_videos))
-
-            def on_toggled(checked: bool, tag=tag) -> None:
-                for vid in target_ids:
-                    if checked:
-                        library.add_tag_to_video(vid, tag)
-                    else:
-                        library.remove_tag_from_video(vid, tag)
-                self.tags_changed.emit()
-
-            checkbox.toggled.connect(on_toggled)
-            action = QWidgetAction(target_menu)
-            action.setDefaultWidget(checkbox)
-            target_menu.addAction(action)
-
-        all_tags = library.all_known_tags()
-        grouped, uncategorized = library.tags_grouped_by_category()
-
-        if not all_tags:
-            no_tags_action = menu.addAction("(no tags yet)")
-            no_tags_action.setEnabled(False)
-
-        for category_name, tag_names in grouped.items():
-            category_menu = _NonClosingMenu(category_name, menu)
-            category_menu.setStyleSheet(_menu_stylesheet(self._appearance))
-            for tag in tag_names:
-                make_checkbox(tag, category_menu)
-            menu.addMenu(category_menu)
-
-        for tag in uncategorized:
-            make_checkbox(tag, menu)
-
-        menu.addSeparator()
-        add_filter_btn = CustomButton("+ Add Filter")
-        add_filter_btn.clicked.connect(self._create_new_filter)
-        add_filter_action = QWidgetAction(menu)
-        add_filter_action.setDefaultWidget(add_filter_btn)
-        menu.addAction(add_filter_action)
-
-        return menu
-
-    def _create_new_filter(self) -> None:
-        from .add_filter_dialog import AddFilterDialog
-        dialog = AddFilterDialog(library.all_categories(), parent=self)
-        if dialog.exec() == QDialog.Accepted:
-            name, category_id = dialog.result_values()
-            if name:
-                library.create_tag(name)
-                if category_id is not None:
-                    tag_id = next((tid for tid, tname in library.all_tags_with_ids() if tname == name), None)
-                    if tag_id is not None:
-                        library.set_tag_category(tag_id, category_id)
-                # Doesn't apply it to anything or update the currently-open
-                # submenu in place (matches the Library Filters dropdown's
-                # own "+ Add Filter", which is the same one-shot behavior) --
-                # it'll show up next time a filters menu is opened, once
-                # tags_changed has propagated through to a refresh().
-                self.tags_changed.emit()
+    def _open_filters_panel(self, anchor, target_ids: set, at=None) -> None:
+        from .preview_filters_panel import open_filters_panel
+        page = None
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "show_filtered"):
+            w = w.parentWidget()
+        page = w
+        # Changes refresh the Library (only the changed cards are rebuilt), never
+        # through this card's own signal: this card may be one of the rebuilt ones.
+        on_changed = page.refresh if page is not None else None
+        open_filters_panel(anchor, target_ids, on_changed, at=at)
 
     def _bulk_set_favorite(self, target_ids: set[int], favorite: bool) -> None:
         for vid in target_ids:

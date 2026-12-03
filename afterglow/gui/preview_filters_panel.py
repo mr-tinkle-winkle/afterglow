@@ -5,20 +5,27 @@ clip's filters" feature, brought into the previewer.
 Deliberately a plain CHILD widget of the previewer (shown/hidden by the
 Filters button), not a Qt.Popup and not a QMenu: both of those were
 tried elsewhere in this app for the same checkbox list and never stayed
-open reliably while toggling several boxes (see filters_popup.py's
-history). A child widget has no auto-close behavior at all, so toggling
+open reliably while toggling several boxes (the card's Filters popup,
+filters_popup.py, removed in Dec 2026, was the last of them). A child widget has no auto-close behavior at all, so toggling
 any number of checkboxes just works.
 
 Content matches the Library's Filters list: categories as group boxes,
 uncategorized tags below, tag icons as leading icons, and a "+ Add
 Filter" button that opens the shared AddFilterDialog. Tag changes are
 written straight to the library and reported via `tags_changed`.
+
+It is the ONE filters selector for a clip: the previewer's Filters
+button, a Library card's Filters button and the card's right-click
+Filters entry all open it (open_filters_panel()). The card's two used to
+be a QMenu submenu and a Qt.Popup, and both closed when "+ Add Filter"
+opened its dialog. It works on several clips at once (a multi-selection's
+right-click menu): a filter is ticked when every one of them has it.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtCore import Qt, QRectF, Signal, QObject, QEvent, QPoint
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel, QDialog
 
@@ -39,21 +46,26 @@ class PreviewFiltersPanel(QWidget):
     tags_changed = Signal()
     close_requested = Signal()
 
-    def __init__(self, video_id: int, parent=None):
+    def __init__(self, video_id, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         appearance = config_module.load_readonly().appearance
         self._appearance = appearance
         self._theme = Theme(appearance)
-        self._video_id = video_id
+        self._video_ids: list[int] = sorted(video_id) if isinstance(video_id, (set, frozenset, list, tuple)) \
+            else [video_id]
         self._outer = QVBoxLayout(self)
         self._outer.setContentsMargins(8, 8, 8, 8)
         self.setFixedWidth(PANEL_WIDTH)
         self._scroll = None
         self._build()
 
+    @property
+    def _video_id(self) -> int:
+        return self._video_ids[0]
+
     def set_video(self, video_id: int) -> None:
-        self._video_id = video_id
+        self._video_ids = [video_id]
         self._build()
 
     def _clear(self) -> None:
@@ -66,7 +78,7 @@ class PreviewFiltersPanel(QWidget):
 
     def _build(self) -> None:
         self._clear()
-        video = library.get_video(self._video_id)
+        videos = [library.get_video(v) for v in self._video_ids]
         tag_icon_paths = library.tag_icons()
 
         content = QWidget()
@@ -81,7 +93,7 @@ class PreviewFiltersPanel(QWidget):
                 if not pixmap.isNull():
                     leading_icon = pixmap
             checkbox = CustomCheckBox(tag, leading_icon=leading_icon)
-            checkbox.setChecked(tag in video.tags)
+            checkbox.setChecked(all(tag in v.tags for v in videos))
             checkbox.toggled.connect(lambda checked, t=tag: self._toggle(t, checked))
             target_layout.addWidget(checkbox)
 
@@ -122,10 +134,11 @@ class PreviewFiltersPanel(QWidget):
         self.adjustSize()
 
     def _toggle(self, tag: str, checked: bool) -> None:
-        if checked:
-            library.add_tag_to_video(self._video_id, tag)
-        else:
-            library.remove_tag_from_video(self._video_id, tag)
+        for vid in self._video_ids:
+            if checked:
+                library.add_tag_to_video(vid, tag)
+            else:
+                library.remove_tag_from_video(vid, tag)
         self.tags_changed.emit()
 
     def _create_new_filter(self) -> None:
@@ -140,7 +153,8 @@ class PreviewFiltersPanel(QWidget):
         # clip being viewed (the Editor asks; the previewer applies,
         # since adding a filter from a clip's own panel almost always
         # means "this clip needs it").
-        library.add_tag_to_video(self._video_id, name)
+        for vid in self._video_ids:
+            library.add_tag_to_video(vid, name)
         if category_id is not None:
             tag_id = next((tid for tid, tname in library.all_tags_with_ids() if tname == name), None)
             if tag_id is not None:
@@ -165,3 +179,90 @@ class PreviewFiltersPanel(QWidget):
             painter.fillRect(rect, self._theme.library_background())
             painter.drawRect(rect)
         painter.end()
+
+
+# ---------------------------------------------------------------- anywhere in the app
+
+class _OutsideClickCloser(QObject):
+    """Closes an open panel on a click outside it (in its own window -- a
+    dialog it opened, such as Add Filter, is another window and doesn't
+    count) or on Escape. A click on the button that opened it just closes it
+    (instead of closing and opening again)."""
+
+    def __init__(self, panel: PreviewFiltersPanel, anchor):
+        super().__init__(panel)
+        self.panel, self.anchor = panel, anchor
+
+    def eventFilter(self, obj, event) -> bool:
+        t = event.type()
+        panel = self.panel
+        if t == QEvent.KeyPress and event.key() == Qt.Key_Escape and panel.isVisible():
+            close_filters_panel()
+            return True
+        if t != QEvent.MouseButtonPress or not isinstance(obj, QWidget):
+            return False
+        try:
+            if obj.window() is not panel.window():
+                return False
+            if obj is panel or panel.isAncestorOf(obj):
+                return False
+            on_anchor = self.anchor is not None and (obj is self.anchor or self.anchor.isAncestorOf(obj))
+        except RuntimeError:
+            on_anchor = False
+        close_filters_panel()
+        return on_anchor
+
+
+_open: "dict" = {}
+
+
+def close_filters_panel() -> None:
+    panel = _open.pop("panel", None)
+    closer = _open.pop("closer", None)
+    from PySide6.QtWidgets import QApplication
+    if closer is not None:
+        QApplication.instance().removeEventFilter(closer)
+    if panel is not None:
+        try:
+            panel.hide()
+            panel.deleteLater()
+        except RuntimeError:
+            pass
+
+
+def open_filters_panel(anchor: QWidget, video_ids, on_changed=None, at: "QPoint | None" = None) -> PreviewFiltersPanel:
+    """The filters panel for `video_ids`, inside `anchor`'s window, under
+    `anchor` (or at the global point `at`). One at a time. `on_changed` runs
+    after every change (the Library page's refresh, typically)."""
+    from PySide6.QtWidgets import QApplication
+    close_filters_panel()
+    host = anchor.window()
+    panel = PreviewFiltersPanel(set(video_ids), parent=host)
+    if on_changed is not None:
+        panel.tags_changed.connect(on_changed)
+    panel.close_requested.connect(close_filters_panel)
+    panel.adjustSize()
+    if at is not None:
+        pos = host.mapFromGlobal(at)
+    else:
+        bottom_left = anchor.mapTo(host, QPoint(0, anchor.height()))
+        pos = QPoint(bottom_left.x(), bottom_left.y() + 6)
+        if pos.y() + panel.height() > host.height() - 8:          # no room below: above it
+            pos.setY(anchor.mapTo(host, QPoint(0, 0)).y() - panel.height() - 6)
+    x = max(8, min(pos.x(), host.width() - panel.width() - 8))
+    y = max(8, min(pos.y(), host.height() - panel.height() - 8))
+    panel.move(x, y)
+    panel.show()
+    panel.raise_()
+    closer = _OutsideClickCloser(panel, anchor if at is None else None)
+    QApplication.instance().installEventFilter(closer)
+    _open.update(panel=panel, closer=closer)
+    return panel
+
+
+def open_panel() -> "PreviewFiltersPanel | None":
+    panel = _open.get("panel")
+    try:
+        return panel if panel is not None and panel.isVisible() else None
+    except RuntimeError:
+        return None

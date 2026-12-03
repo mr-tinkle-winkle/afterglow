@@ -18,12 +18,12 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 53 suites pass (`test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 55 suites pass (`test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
 under the Input overlay status, the five clip-indicator suites (`test_indicator_*`, `test_clip_indicator_ui`)
-`test_card_filters_popup`, `test_message_dialog` and `test_themed_dialogs`; `test_overlay_mpv`
+`test_message_dialog` and `test_themed_dialogs` (`test_card_filters_popup` was removed with the popup, Dec 2026); `test_overlay_mpv`
 and the previewer / advanced-editor suites need libmpv + Xvfb (with `libxcb-cursor0` for the xcb platform;
 they hang or fail under offscreen); `test_nle_render`'s preview-
 speed check is timing-based, run it on its own, not alongside other suites).
@@ -51,7 +51,81 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### UI report: lag, hover glitch, rename saving mid-typing (newest)
+### Filter icons, native file dialogs, one filters selector, dark boxes behind headers, instant previewer (newest)
+Reports: adding a filter's picture "doesn't save anymore"; use the desktop's own file explorer
+instead of the custom one; the card's right-click and quick-action filter menus closed when a new
+filter was added (the previewer's didn't) -- use the previewer's everywhere; "some text has black
+backgrounds on it, usually headers"; opening the previewer "takes a second" and should at least
+show a buffering previewer at once.
+
+**Filter icons not saving.** Settings > Filters rebuilds its rows on every visit
+(`refresh_dynamic_lists`), and the rebuilt rows were never connected to the page's autosave
+(`_watch_for_autosave` runs once, at page build). `_TagIconRow` now writes its icon / outline
+colour to the database itself the moment it changes (`_store_icon`, `_store_outline_color`) and
+refreshes the Library. Checked by setting an icon through the row and reading it back from the DB.
+
+**Native file dialogs.** `themed_dialogs.FilePickerDialog` (the custom picker) is gone; the four
+`get_open_file_name(s)` / `get_save_file_name` / `get_existing_directory` helpers call
+`QFileDialog`'s static functions with native dialogs, parented to the caller's window. On Linux
+`gui/main.py` sets `QT_QPA_PLATFORMTHEME=xdgdesktopportal` before the QApplication exists (only
+when it was unset or a desktop default: kde, gnome, gtk3), so the file dialog is the desktop's
+own through the XDG portal (Plasma's / GNOME's) even when the KDE Qt plugin can't load into the
+Nix-built Qt. Without a portal on D-Bus Qt falls back to its own dialog. `AFTERGLOW_NATIVE_DIALOGS=0`
+turns the override off. `tests/test_themed_dialogs.py` section 4 covers the helpers.
+
+**One filters selector.** `gui/preview_filters_panel.PreviewFiltersPanel` (the previewer's panel)
+is now used by the card's Filters button and by the right-click "Filters..." entry (one clip or a
+whole selection, "Filters... (N)"): `open_filters_panel(anchor, video_ids, on_changed, at=)` opens it
+as a child of the window, below the anchor or at the click point, kept 8 px inside the window. It
+takes one id or a set: a filter is ticked when every selected clip has it, and toggling or
+"+ Add Filter" applies to all of them -- the panel stays open after adding a filter. Closes on
+Done, Escape, a click elsewhere, or a second click on the button that opened it.
+`gui/filters_popup.py` and the card's `QMenu`-based filter list are deleted
+(`tests/test_card_filters_popup.py` with them); `tests/test_filters_panel_shared.py` replaces it.
+
+**Black boxes behind headers.** Two causes, both from the desktop's colour scheme leaking in:
+- `CustomGroupBox` cut the notch for its title by filling a rectangle with
+  `palette().window()` -- the DESKTOP's window colour wherever the app palette wasn't overridden
+  (dialogs, Classic theme, any widget after the desktop re-sent its palette). Under a dark Plasma
+  scheme that is near-black, behind a light theme's title. The border is now clipped away behind
+  the title instead; nothing is painted under the text.
+- The themes set the app palette once at startup (Active + Inactive groups only). Plasma's
+  platform theme and the XDG portal theme send their palette asynchronously, after the window is
+  up, which replaced it. `theme_presets._PaletteKeeper` re-applies the theme's palette on every
+  `ApplicationPaletteChange` that differs, and the Disabled group's backgrounds are set too.
+Found while checking this: every number box (`CustomSpinBox`) showed no value -- with a style
+sheet, `setButtonSymbols(NoButtons)` makes Qt 6's style-sheet style give the text field a width of
+1 px. The native buttons are now hidden by a zero-width style-sheet rule and the text field is
+sized to stop short of the custom arrows. `tests/test_desktop_palette.py` (fails 4/4 on the old
+code: palette not restored, Disabled backgrounds, a dark notch, number boxes 1 px wide).
+
+**Previewer opens at once.** Measured with 93 x 1440p clips (`/tmp/lag_home`-style library,
+five opens, Xvfb):
+
+| | before | after |
+|---|---|---|
+| overlay first painted | 119-316 ms (fade-in through `QGraphicsOpacityEffect`) | 46-72 ms |
+| first frame of the clip | -- | 235-330 ms |
+| playback running | 439-518 ms | 258-330 ms |
+
+- The overlay no longer fades in: the opacity effect rendered the whole overlay offscreen on every
+  repaint and delayed the first visible frame. It is attached only for the fade-out.
+- `VideoPreviewContent._load_video` lays the box out with an aspect it already knows (an earlier
+  probe, or the Library thumbnail's header via `QImageReader`; 16:9 otherwise), turns on the video
+  widget's loading indicator and returns. The clip is probed (`av`) and handed to mpv in
+  `start_pending_media`, started from the overlay's first `paintEvent` (fallback timer 250 ms);
+  Prev/Next start it on the next event-loop turn.
+- `MpvVideoWidget.set_loading(True)` draws a spinner until a frame OF THE LOADED FILE is rendered
+  (`MpvRenderContext.update()`'s new-frame flag after `load()`; mpv's idle black frames don't count).
+- The GL-era "reload the first file 150 ms later" workaround and the previewer's matching 200 ms
+  delayed `play()` are removed (the software renderer has no first-frame race); each open loaded
+  the file twice and restarted it. The old reload also raised `ShutdownError` when the previewer
+  was closed within 150 ms.
+`tests/test_preview_opens_immediately.py`: overlay painted before the clip loads, indicator on
+first paint, first paint < 150 ms, one load, one play, indicator off at the first frame, Prev/Next,
+fade-out close, reopen.
+
+### UI report: lag, hover glitch, rename saving mid-typing
 Report: since the themes update the UI is "very clunky and laggy", there is "a really ugly bug
 whenever hovering over something clickable", and renaming a clip (Terminal theme, "probably
 others") saves the new name in the middle of typing, unprompted.
@@ -107,7 +181,7 @@ the half-typed name saved. Removed the autosave: Enter or clicking away saves, E
 only ever saved on editingFinished (unchanged).
 - Tests: `tests/test_ui_responsiveness.py`.
 
-### Library: opens with its first screen ready, and refreshes only what changed (newest)
+### Library: opens with its first screen ready, and refreshes only what changed
 Three reports: the Library "redoes itself" every time the app opens; any edit / delete / etc. on
 one clip reloaded the whole Library; pressing Alt "blacks out a lot of the clips" (Aero theme).
 
@@ -1173,7 +1247,7 @@ Changes to the indicator and a few Settings / Library UI fixes. Where each lives
 - **Delete prompt.** `gui/custom_message_dialog.py`: fixed width (`DIALOG_WIDTH`), height
   asked at that width (`fit_height`, also on show), plain-text label, break points in long unbroken
   tokens (`_breakable`). Previously the label was cut off.
-- **Card "Filters" button.** Opens `gui/filters_popup.FiltersPopup`, a `SortPopover` with a single
+- **Card "Filters" button.** (Superseded Dec 2026: now `preview_filters_panel`'s panel, see the newest section.) Opens `gui/filters_popup.FiltersPopup`, a `SortPopover` with a single
   "Filters" tab (`SortPopover(tab_labels=...)`, tab position `only`): the sorter's category groups and
   checkboxes, applied to the card's video; stays open while toggling and closes on an outside click.
   The grid rebuild is held back while it is open (`context_menu_opened` / `closed`). The right-click
@@ -1499,7 +1573,7 @@ spin, gravity takes over, falls off the bottom of the screen (~900 ms).
   through the real helper on the real screen. Hovering a row in an
   animation dropdown plays it in the preview. The per-clip-type row's "..."
   dialog gets an "Indicator" section: colour swatches (the themed colour
-  picker), icon picker (themed file picker, images), clap sound picker,
+  picker), icon picker (native file dialog since Dec 2026, images), clap sound picker,
   preview.
 
 ### Build steps

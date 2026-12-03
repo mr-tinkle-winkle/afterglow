@@ -56,7 +56,7 @@ from afterglow.gui import app_chrome
 app_chrome.install()
 from afterglow.gui.custom_message_dialog import ask_confirm, show_message, CustomMessageDialog
 from afterglow.gui.themed_dialogs import (
-    ask_text, get_text, get_color, ColorPickerDialog, FilePickerDialog, parse_filters,
+    ask_text, get_text, get_color, ColorPickerDialog,
     get_open_file_name, get_save_file_name, get_existing_directory, get_open_file_names, ThemedDialog,
 )
 from afterglow.gui.custom_combo_box import CustomComboBox
@@ -153,86 +153,30 @@ later(click_named("Cancel"))
 check(not get_color(QColor("#000000"), None).isValid(), "cancel returns an invalid colour (like QColorDialog)")
 check((config.CONFIG_DIR / "recent_colors.json").exists(), "picked colours are kept as recents")
 
-# ---- 4. file picker ------------------------------------------------------
-root = Path(tempfile.mkdtemp(prefix="picker_"))
-(root / "sub").mkdir()
-(root / "a.wav").write_bytes(b"x")
-(root / "b.txt").write_text("x")
-(root / ".hidden.wav").write_bytes(b"x")
-(root / "sub" / "c.mp3").write_bytes(b"x")
-check(parse_filters("Audio Files (*.wav *.mp3);;All Files (*)")[0][1] == ["*.wav", "*.mp3"], "filter parsing")
-
-d = FilePickerDialog(None, "Choose Sound", str(root), "Audio Files (*.wav *.mp3 *.ogg);;All Files (*)", "open")
-names = [d.list.item(i).text() for i in range(d.list.count())]
-check(names == ["sub", "a.wav"], f"audio filter: folders first, only matching files, no hidden ({names})")
-d.filter_combo.setCurrentIndex(1)
-names = [d.list.item(i).text() for i in range(d.list.count())]
-check(names == ["sub", "a.wav", "b.txt"], "All Files filter shows everything")
-d.hidden_box.setChecked(True)
-check(d.list.count() == 4, "show hidden files")
-d.navigate(str(root / "sub"))
-check(d.cwd == str((root / "sub").resolve()) and d.list.item(0).text() == "c.mp3", "navigate into a folder")
-d.go_back()
-check(d.cwd == str(root.resolve()), "back")
-d.close()
-
-def open_one():
-    w = modal()
-    for i in range(w.list.count()):
-        if w.list.item(i).text() == "a.wav":
-            w.list.setCurrentRow(i)
-    click_named("Open")()
-later(open_one)
-path, filt = get_open_file_name(None, "Choose Sound", str(root), "Audio Files (*.wav *.mp3);;All Files (*)")
-check(path == str((root / "a.wav").resolve()) and filt.startswith("Audio"), f"open returns the path + filter ({path})")
-
-def open_two():
-    w = modal()
-    w.filter_combo.setCurrentIndex(1)
-    w.name_edit.setText('"a.wav" "b.txt"')
-    click_named("Open")()
-later(open_two)
-paths, _ = get_open_file_names(None, "Add", str(root), "Audio (*.wav);;All Files (*)")
-check([Path(x).name for x in paths] == ["a.wav", "b.txt"], "open many")
-
-def save_new():
-    w = modal()
-    w.name_edit.setText("exported")
-    click_named("Save")()
-later(save_new)
-out, _ = get_save_file_name(None, "Export Settings", str(root / "afterglow-settings.toml"), "TOML Files (*.toml)")
-check(out == str(root.resolve() / "exported.toml"), f"save adds the filter's extension ({out})")
-
-state = {}
-def save_existing():
-    w = modal()
-    w.name_edit.setText("a.wav")
-    def confirm_replace():
-        state["asked"] = isinstance(modal(), CustomMessageDialog)
-        click_named("Replace")()
-    later(confirm_replace, 20)
-    click_named("Save")()
-later(save_existing)
-out, _ = get_save_file_name(None, "Save", str(root), "Audio (*.wav)")
-check(state.get("asked") and out.endswith("a.wav"), "saving over a file asks first (themed)")
-
-def choose_dir():
-    w = modal()
-    for i in range(w.list.count()):
-        if w.list.item(i).text() == "sub":
-            w.list.setCurrentRow(i)
-    state["dir_files"] = [w.list.item(i).text() for i in range(w.list.count())]
-    click_named("Choose Folder")()
-later(choose_dir)
-got = get_existing_directory(None, "Choose Clips Folder", str(root))
-check(got == str((root / "sub").resolve()), f"choose folder ({got})")
-check(state["dir_files"] == ["sub"], "folder mode lists folders only")
-later(click_named("Cancel"))
-check(get_open_file_name(None, "x", str(root), "") == ("", ""), "cancel -> ('', '')")
-d = FilePickerDialog(None, "", "afterglow-settings.toml", "TOML Files (*.toml)", "save")
-check(d.name_edit.text() == "afterglow-settings.toml" and Path(d.cwd).is_dir(),
-      "a bare suggested name lands in a real folder, not the process cwd")
-d.close()
+# ---- 4. file pickers: the system's own dialog -------------------------
+from PySide6.QtWidgets import QFileDialog
+import afterglow.gui.themed_dialogs as td
+seen = {}
+def fake(kind):
+    def f(parent, caption, directory, *rest):
+        seen[kind] = (parent, caption, directory, rest)
+        return {"open": ("/x/a.wav", "Audio (*.wav)"), "many": (["/x/a", "/x/b"], "All (*)"),
+                "save": ("/x/out.toml", "TOML (*.toml)"), "dir": "/x/sub"}[kind]
+    return f
+real = (QFileDialog.getOpenFileName, QFileDialog.getOpenFileNames, QFileDialog.getSaveFileName, QFileDialog.getExistingDirectory)
+QFileDialog.getOpenFileName, QFileDialog.getOpenFileNames = fake("open"), fake("many")
+QFileDialog.getSaveFileName, QFileDialog.getExistingDirectory = fake("save"), fake("dir")
+check(get_open_file_name(None, "Choose Sound", "", "Audio (*.wav)") == ("/x/a.wav", "Audio (*.wav)"), "open -> QFileDialog")
+check(seen["open"][2] == str(Path.home()), "no start folder -> the home folder")
+check(get_open_file_names(None, "Add", "/nonexistent/dir", "All (*)") == (["/x/a", "/x/b"], "All (*)"), "open many -> QFileDialog")
+check(seen["many"][2] == str(Path.home()), "a missing start folder -> the home folder")
+check(get_save_file_name(None, "Export", "afterglow-settings.toml", "TOML (*.toml)")[0] == "/x/out.toml"
+      and seen["save"][2] == str(Path.home() / "afterglow-settings.toml"), "a bare suggested name is put in the home folder")
+check(get_existing_directory(None, "Choose Clips Folder", str(Path.home())) == "/x/sub", "choose folder -> QFileDialog")
+QFileDialog.getOpenFileName = lambda *a: ("", "")
+check(get_open_file_name(None, "x", "", "") == ("", ""), "cancel -> ('', '')")
+(QFileDialog.getOpenFileName, QFileDialog.getOpenFileNames, QFileDialog.getSaveFileName, QFileDialog.getExistingDirectory) = real
+check(not hasattr(td, "FilePickerDialog"), "the app-drawn picker is gone")
 
 # ---- 5. combo box --------------------------------------------------------
 host = QWidget(); host.resize(400, 300)

@@ -69,6 +69,17 @@ tagging, favoriting, deleting or uploading a clip, or capturing a new one, rebui
 and nothing else -- scroll position and selection stay. Searching, filtering and sorting hide,
 show and re-order the existing cards.
 
+Filters are picked in one panel everywhere: a card's Filters button, "Filters..." in a card's
+right-click menu (for one clip or every selected clip) and the previewer's Filters button. It stays
+open while filters are ticked or added and closes on Done, Escape or a click elsewhere.
+
+Clicking a clip opens the previewer at once, with a loading indicator in the video area until the
+clip's first frame is ready.
+
+File and folder pickers (clips folder, sounds, filter icons, imports, exports) are the desktop's own
+file dialog, through the XDG desktop portal on Linux (set `AFTERGLOW_NATIVE_DIALOGS=0` to keep
+Qt's default platform theme instead).
+
 ## Speed
 Benchmarks (`tools/bench_startup.py`, `tools/bench_capture.py`, `tools/bench_export.py`) and their
 before/after numbers are in HANDOFF.md. In short: the Library's thumbnails load in the background

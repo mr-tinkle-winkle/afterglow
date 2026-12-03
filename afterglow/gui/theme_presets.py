@@ -576,7 +576,65 @@ def apply_to_app(app) -> None:
         dis = c(p.muted)
         if role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
             pal.setColor(QPalette.Disabled, role, dis)
+        else:
+            # backgrounds too: a disabled widget otherwise kept the
+            # desktop's colour scheme (near-black under a dark Plasma theme)
+            pal.setColor(QPalette.Disabled, role, col)
     app.setPalette(pal)
+    _keep_palette(app, pal)
+
+
+class _PaletteKeeper:
+    """The desktop can replace the application palette after startup:
+    Plasma's platform theme and the XDG portal theme (gui/main.py) both
+    send their colour scheme -- asynchronously, after the window is up --
+    and a dark scheme then turned every background that reads the palette
+    (group box title notches, dialogs, disabled widgets) near-black under a
+    light theme's text. Whenever that happens, the theme's palette is put
+    back."""
+
+    def __init__(self, app, pal):
+        from PySide6.QtCore import QObject, QEvent, QTimer
+
+        keeper = self
+
+        class _Filter(QObject):
+            def eventFilter(self, obj, ev):
+                if obj is app and ev.type() == QEvent.ApplicationPaletteChange and not keeper.busy:
+                    QTimer.singleShot(0, keeper.restore)
+                return False
+
+        self.app = app
+        self.pal = pal
+        self.busy = False
+        self.filter = _Filter(app)
+        app.installEventFilter(self.filter)
+
+    def restore(self) -> None:
+        from PySide6.QtGui import QPalette
+        if active() is None:
+            return
+        cur = self.app.palette()
+        if all(cur.color(g, r) == self.pal.color(g, r)
+               for g in (QPalette.Active, QPalette.Inactive, QPalette.Disabled)
+               for r in (QPalette.Window, QPalette.Base, QPalette.Text, QPalette.WindowText, QPalette.Button)):
+            return
+        self.busy = True
+        try:
+            self.app.setPalette(self.pal)
+        finally:
+            self.busy = False
+
+
+_keeper = None
+
+
+def _keep_palette(app, pal) -> None:
+    global _keeper
+    if _keeper is not None and _keeper.app is app:
+        _keeper.pal = pal
+        return
+    _keeper = _PaletteKeeper(app, pal)
 
 
 def _dark(hex_color: str) -> bool:

@@ -1,4 +1,5 @@
 import locale
+import os
 import sys
 from pathlib import Path
 
@@ -10,11 +11,29 @@ from .. import config as config_module
 from .main_window import MainWindow
 
 
+def _use_system_file_dialogs() -> None:
+    """File pickers are the desktop's own (Plasma's on KDE), through the XDG
+    desktop portal: Qt's "xdgdesktopportal" platform theme -- part of Qt
+    itself, so it always loads -- sends file dialogs to the portal and keeps
+    the desktop's normal theme (kde, gtk3...) for everything else. Without
+    it Qt only shows Plasma's dialog if KDE's own Qt plugin loads, which it
+    doesn't when the system's Plasma was built against a different Qt than
+    afterglow, and then Qt's plain built-in dialog appears instead. A theme
+    the user chose (qt6ct, ...) is left alone; AFTERGLOW_NATIVE_DIALOGS=0
+    turns this off. With no portal running, Qt falls back by itself."""
+    if not sys.platform.startswith("linux") or os.environ.get("AFTERGLOW_NATIVE_DIALOGS") == "0":
+        return
+    current = os.environ.get("QT_QPA_PLATFORMTHEME", "").strip().lower()
+    if current in ("", "kde", "gnome", "gtk3", "xdgdesktopportal"):
+        os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"
+
+
 def main() -> None:
     db.init_db()
 
     # (No OpenGL surface format: nothing in the app uses OpenGL any more --
     # the video player renders in software, see gui/mpv_widget.py.)
+    _use_system_file_dialogs()
     app = QApplication(sys.argv)
 
     # QApplication.setWindowIcon() only covers the title bar. The tray,

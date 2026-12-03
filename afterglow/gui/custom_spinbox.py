@@ -88,11 +88,18 @@ class _CustomSpinBoxMixin:
         appearance = config_module.load_readonly().appearance
         self._appearance = appearance
         self._theme = Theme(appearance)
-        self.setButtonSymbols(QAbstractSpinBox.NoButtons)  # hide the native up/down arrows entirely
+        # The native up/down buttons are hidden by giving them zero width
+        # in the style sheet -- NOT with setButtonSymbols(NoButtons): with a
+        # style sheet set, NoButtons makes Qt 6's style-sheet style compute
+        # the text field as 1 px wide, so every number box showed no value
+        # at all (tests/test_custom_widgets_text.py checks this).
         text_color = contrast_text(self._theme.card_background()).name()
         self.setStyleSheet(
             f"QAbstractSpinBox {{ background: transparent; border: none; color: {text_color}; "
             f"padding: 2px 26px 2px 8px; }}"
+            "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button "
+            "{ width: 0px; border: none; background: transparent; }"
+            "QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow { image: none; width: 0px; height: 0px; }"
         )
 
         self._up_btn = _SpinArrowButton(up=True, parent=self)
@@ -122,6 +129,18 @@ class _CustomSpinBoxMixin:
         arrow_h = usable_h // 2
         self._up_btn.setGeometry(x, margin, arrow_w, arrow_h)
         self._down_btn.setGeometry(x, margin + arrow_h, arrow_w, usable_h - arrow_h)
+        self._fit_text_field()
+
+    def _fit_text_field(self) -> None:
+        # the text stops short of the custom arrows instead of running under them
+        le = self.lineEdit()
+        if le is not None:
+            right = self.width() - _ARROW_WIDTH - 6
+            le.setGeometry(8, 2, max(1, right - 8), max(1, self.height() - 4))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit_text_field()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
