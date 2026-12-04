@@ -104,6 +104,8 @@ class FakeDevice:
         DEVICES.setdefault(path, []).append(self)
 
     def capabilities(self):
+        if "mouse" in self.path:
+            return {ecodes.EV_KEY: [ecodes.BTN_LEFT, ecodes.BTN_RIGHT]}
         return {ecodes.EV_KEY: [ecodes.KEY_A, ecodes.KEY_F1, ecodes.KEY_F9]}
 
     def feed(self, code, value):
@@ -176,6 +178,18 @@ check(wait(lambda: listener.active_devices() == ["/dev/input/event7", "/dev/inpu
       "a second keyboard connected later is picked up too")
 DEVICES["/dev/input/event9"][-1].feed(ecodes.KEY_F9, 1)
 check(wait(lambda: len(fired2) == 3), "...and its hotkeys fire")
+# a mouse (not a keyboard): opened once to look at it, then never again --
+# the rescan used to open every input device every 3 s (idle wake-ups)
+SIGS = {}
+hotkeys._device_signature = lambda path: SIGS.get(path, ("sig", path)) if path in PLUGGED else None
+PLUGGED.add("/dev/input/mouse-event5")
+time.sleep(0.6)                                   # ~4 rescans
+mouse_opens = len(DEVICES.get("/dev/input/mouse-event5", []))
+check(mouse_opens == 1, f"a non-keyboard is opened once, not on every rescan ({mouse_opens} opens)")
+SIGS["/dev/input/mouse-event5"] = ("sig", "replugged")   # node replaced: looked at again, once
+time.sleep(0.6)
+check(len(DEVICES["/dev/input/mouse-event5"]) == 2, "...and once more when its device node changes")
+check(listener.active_devices() == ["/dev/input/event7", "/dev/input/event9"], "...and it is never read as a keyboard")
 listener.stop()
 check(wait(lambda: listener.active_devices() == [], 2), "stop() ends every reader")
 

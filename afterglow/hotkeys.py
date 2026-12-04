@@ -27,6 +27,7 @@ Left/right variants of a modifier are treated as the same modifier
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections import defaultdict
@@ -312,6 +313,20 @@ def _is_keyboard_device(device) -> bool:
     return has_letters and has_fkeys
 
 
+# path -> signature of input devices found NOT to be (readable) keyboards
+_not_a_keyboard: dict = {}
+
+
+def _device_signature(path: str):
+    """Changes when the device node is replaced or its permissions change
+    (a replug creates a new node: new ctime, maybe a new device number)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_rdev, st.st_ctime_ns, st.st_mode, st.st_uid, st.st_gid)
+
+
 def discover_keyboard_devices(quiet: bool = False, skip=()) -> list[str]:
     """Paths of the readable keyboard devices. `skip`: paths not to open
     (already being read). quiet=True: no log lines (the periodic rescan)."""
@@ -322,16 +337,28 @@ def discover_keyboard_devices(quiet: bool = False, skip=()) -> list[str]:
     for path in paths:
         if path in skip:
             continue
+        sig = _device_signature(path)
+        if quiet and sig is not None and _not_a_keyboard.get(path) == sig:
+            # already looked at and not a keyboard: don't open it again.
+            # The periodic rescan opened EVERY input device (mice, pads,
+            # sensors, receivers) every 3 s; opening an evdev node wakes
+            # autosuspended USB devices and starts some drivers polling.
+            continue
         try:
             dev = evdev.InputDevice(path)
         except PermissionError:
             permission_denied_paths.append(path)
+            if sig is not None:
+                _not_a_keyboard[path] = sig    # retried when the node changes (permissions, replug)
             continue
         except OSError:
             continue
         try:
             if _is_keyboard_device(dev):
                 keyboards.append(path)
+                _not_a_keyboard.pop(path, None)
+            elif sig is not None:
+                _not_a_keyboard[path] = sig
         except OSError:
             pass
         finally:

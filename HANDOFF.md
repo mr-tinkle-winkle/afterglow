@@ -51,7 +51,36 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Filter icons, native file dialogs, one filters selector, dark boxes behind headers, instant previewer (newest)
+### Idle CPU / temperature check (newest)
+Report: idle CPU temperature rose ~5 °C over the last few updates, even without using the new
+features. Measured the GUI's idle CPU at every commit since 39db0e5 (Xvfb, 2 cores, 8-clip
+library, 30 s settle, then 20 s / 10 s windows):
+
+| commit | Aero, focused | Aero, another window focused / minimized / hidden | Classic |
+|---|---|---|---|
+| 39db0e5 (before) | 19.7 % | 0.3-0.5 % | 0.0 % |
+| 2b22f58 | 21.5 % | 0.5-0.6 % | 0.1 % |
+| 7dcca6f | 4.5 % | 0.4 % | 0.0 % |
+
+(The first two used the GL-composited window; under Xvfb that is llvmpipe, so their focused
+numbers overstate what a GPU does.) The GUI did not get more expensive at idle; animated themes
+only animate while afterglow is the focused window, as before.
+
+One real idle cost was added in ad365f8, in the daemon: the keyboard rescan (`hotkeys.
+EvdevHotkeyListener._watch_loop`, every 3 s) opened, queried and closed EVERY `/dev/input/event*`
+node that wasn't already being read -- mice, controllers, receivers, audio/streaming gear --
+around the clock. Opening an evdev node can wake an autosuspended USB device and makes some
+drivers do work on open/close (e.g. hid-steam switches the controller's mode). Now
+`discover_keyboard_devices(quiet=True)` remembers each node it found not to be a (readable)
+keyboard by its stat signature (device number, ctime, mode, owner) and doesn't open it again until
+the node changes (replug, permission change); listing `/dev/input` stays the only periodic work.
+`test_bug_sweep`: a non-keyboard is opened once across ~4 rescans (4 times before), once more when
+its node changes, and never read as a keyboard.
+Not measurable here (no /dev/input in the sandbox). Also possible on the user's side, outside the
+GUI: the automatic OBS keyframe interval (1 s, ad365f8) changes what OBS's always-on replay-buffer
+encoder does; Settings > Clipping > OBS Connection turns it off for comparison.
+
+### Filter icons, native file dialogs, one filters selector, dark boxes behind headers, instant previewer
 Reports: adding a filter's picture "doesn't save anymore"; use the desktop's own file explorer
 instead of the custom one; the card's right-click and quick-action filter menus closed when a new
 filter was added (the previewer's didn't) -- use the previewer's everywhere; "some text has black
