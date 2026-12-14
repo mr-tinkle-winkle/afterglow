@@ -158,11 +158,8 @@ def cmd_trigger(args):
         clip_config_id = clips.get_clip_config_by_name(args.name).id
     else:
         clip_config_id = args.clip_config_id
-    video = clips.trigger_clip(clip_config_id)
-    for filter_name in args.filter:
-        library.add_tag_to_video(video.id, filter_name)
-    if args.filter:
-        video = library.get_video(video.id)
+    # --filter goes in with the capture, so Storage Filters can pick the clip's folder up front
+    video = clips.trigger_clip(clip_config_id, extra_tags=list(args.filter))
     print(f"Captured: {video.title} -> {video.path}")
 
 

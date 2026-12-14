@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 55 suites pass (`test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 57 suites pass (`test_storage_filters`, `test_storage_capture` newest, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,48 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Idle CPU / temperature check (newest)
+### Storage Filters: where clips are stored, by filter (newest)
+Request: "Storage Filters, which lets you change where clips are stored". Built as per-filter
+folders: Settings > Filters > **Storage** lists rules (a filter + a folder), in priority order.
+
+- **Rules** (`config.StorageRule`, `AppSettings.storage_rules`): a clip with the rule's filter is kept
+  in its folder; with several, the rule highest in the list wins (▲/▼ on each row); with none, the
+  clips folder. Filter names match case-insensitively. The folder field is read-only and set with
+  Browse... (the native folder dialog), so autosave never saves -- or acts on -- a half-typed path.
+  Incomplete rows are saved (they survive autosave) but ignored (`storage.active_rules`). Renaming a
+  filter renames it in the storage rules (and, while there, in Auto Add Filter rules, which used to
+  silently stop matching after a rename) -- `library._rename_in_rules`.
+- **New captures** (`clips.trigger_clip`): the Auto Add Filter thread is joined before the file name
+  is picked (it was joined after `add_video`; it is normally done long before OBS's save returns),
+  and the clip is trimmed/moved straight into `storage.target_dir_for_tags(...)`. `cli trigger
+  --filter` now passes its filters in (`trigger_clip(extra_tags=)`) so they count too. A folder that
+  can't be created (drive missing) falls back to the clips folder; a storage rule can never cost a clip.
+- **Filter changes** (`library.add_tag_to_video` / `remove_tag_from_video`) queue the clip on one
+  background mover thread per process (`storage.relocate_soon`) -- nothing is queued when there are no
+  rules. `storage.relocate`: `os.rename` on the same drive; across drives `shutil.copy2` to
+  `.<name>.storage_tmp<ext>` (skipped by the library scan, `library._is_work_file`), `os.replace`
+  into place, DB updated (`library.set_video_path`, which also repoints an Advanced Editor project),
+  and only then the original deleted. The name is kept (numbered if taken), as is the mtime (the
+  thumbnail caches are keyed on it) and the input-overlay sidecar (`overlay_support.move_sidecar`).
+- **Existing clips** move only from the "Move Existing Clips Now" button (count + confirm, runs on a
+  thread with progress in the tab) -- editing a rule never moves files on its own.
+- **What is moved**: only clips already in a folder afterglow manages (`storage.managed_dirs`: the
+  clips folder, every rule folder, and `storage_known_dirs` -- every folder a rule has pointed at,
+  so clips left in an old rule folder after the rule changed follow on the next move). Imported
+  clips elsewhere, uploaded clips whose local file was deleted, and `.orig` backups never move;
+  Edit Backups stay where they are (tracked by path).
+- **Open in the previewer**: `VideoPreviewContent` holds its clip (`storage.hold/release`); a move
+  asked for meanwhile (a filter ticked in the previewer) happens when the previewer moves on or
+  closes. The previewer also re-reads its clip from the DB on load, so it never opens a stale path.
+- **Library scan** (`scan_and_ingest_new_videos`) also scans the rule folders, and a clip dropped
+  into a rule's folder gets that rule's filter (`storage.tag_for_dir`), so it stays where it was put.
+`tests/test_storage_filters.py` (rules, priority, moves both ways, cross-drive path, name collisions,
+imported clips left alone, hold/release, scan + auto-filter, tag rename, Move Existing Clips Now,
+the Settings tab's save order and read-only folder field, the previewer holding its clip) and
+`tests/test_storage_capture.py` (capture into the rule folder with a fake OBS, no move afterwards,
+`--filter`, unavailable folder fallback).
+
+### Idle CPU / temperature check
 Report: idle CPU temperature rose ~5 °C over the last few updates, even without using the new
 features. Measured the GUI's idle CPU at every commit since 39db0e5 (Xvfb, 2 cores, 8-clip
 library, 30 s settle, then 20 s / 10 s windows):

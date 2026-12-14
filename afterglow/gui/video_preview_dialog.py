@@ -662,6 +662,19 @@ class VideoPreviewContent(QWidget):
     # ------------------------------------------------------------ loading a video
 
     def _load_video(self, video: "library.Video") -> None:
+        # Storage Filters: the open clip isn't moved while it's here (its file,
+        # overlay pieces and path are in use); a move asked for meanwhile (a
+        # filter ticked in this previewer) happens when it's left.
+        from .. import storage
+        previous = getattr(self, "_held_id", None)
+        storage.hold(video.id)
+        self._held_id = video.id
+        if previous is not None:
+            storage.release(previous)
+        try:
+            video = library.get_video(video.id)      # its current path, in case it just moved
+        except library.LibraryError:
+            pass
         self._video = video
         appearance = config_module.load_readonly().appearance
         self.setWindowTitle(video.title or "Preview")
@@ -1373,6 +1386,11 @@ class VideoPreviewContent(QWidget):
         the prior window state) if the overlay is torn down while
         expanded, e.g. replaced by another preview."""
         self._shut_down = True
+        held = getattr(self, "_held_id", None)
+        if held is not None:
+            self._held_id = None
+            from .. import storage
+            storage.release(held)
         if self._is_expanded:
             self._is_expanded = False
             self._restore_window()

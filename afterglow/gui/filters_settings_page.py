@@ -13,6 +13,8 @@ Three groups:
     which application is open/focused at capture time (see
     autofilter.py for the detection side; this page only edits the
     rule list itself).
+  - Storage: Storage Filters -- which folder clips with a given filter are
+    kept in (see storage.py for the moving side).
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
     QFormLayout, QToolButton,
     QMenu, QWidgetAction, QDialog, QButtonGroup, QStackedWidget,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QObject, Signal
 from PySide6.QtGui import QColor, QPixmap
 from pathlib import Path
 
@@ -36,7 +38,8 @@ from .smooth_scroll_area import SmoothScrollArea
 from .custom_button import CustomButton
 from .custom_combo_box import CustomComboBox, paint_dropdown_field
 from .custom_checkbox import CustomCheckBox
-from .themed_dialogs import get_color, get_open_file_name, get_text
+from .themed_dialogs import get_color, get_open_file_name, get_text, get_existing_directory
+from .custom_message_dialog import ask_confirm
 from .themed_frame import ThemedFrame
 from .custom_message_dialog import show_message
 
@@ -341,12 +344,84 @@ class _AutoFilterRow(ThemedFrame):
         )
 
 
+class _StorageRuleRow(ThemedFrame):
+    """One Storage Filters rule: a filter, the folder its clips are kept in,
+    and its place in the priority order (first match wins)."""
+
+    def __init__(self, tag_name: str = "", folder: str = "", parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(4, 4, 4, 4)
+
+        self.filter_combo = CustomComboBox()
+        self.filter_combo.setStyleSheet(combo_box_stylesheet(config_module.load_readonly().appearance))
+        self.filter_combo.setMinimumWidth(160)
+        self.refresh_options(tag_name)
+        row.addWidget(self.filter_combo, stretch=1)
+
+        # Read-only: set with Browse..., so a half-typed path is never saved
+        # (and never used to move clips) while autosave runs.
+        self.folder_edit = CustomLineEdit(folder)
+        self.folder_edit.setReadOnly(True)
+        self.folder_edit.setPlaceholderText("Choose a folder...")
+        row.addWidget(self.folder_edit, stretch=2)
+
+        self.browse_btn = CustomButton("Browse...")
+        self.browse_btn.clicked.connect(self._browse)
+        row.addWidget(self.browse_btn)
+
+        self.up_btn = CustomButton("\u25b2")       # ▲
+        self.up_btn.setToolTip("Higher priority")
+        self.up_btn.setFixedWidth(30)
+        row.addWidget(self.up_btn)
+        self.down_btn = CustomButton("\u25bc")     # ▼
+        self.down_btn.setToolTip("Lower priority")
+        self.down_btn.setFixedWidth(30)
+        row.addWidget(self.down_btn)
+
+        self.remove_btn = CustomButton("Remove")
+        row.addWidget(self.remove_btn)
+
+    def refresh_options(self, keep: "str | None" = None) -> None:
+        current = keep if keep is not None else self.tag_name
+        self.filter_combo.blockSignals(True)
+        self.filter_combo.clear()
+        self.filter_combo.addItem("Choose a filter...", "")
+        names = library.all_known_tags()
+        if current and current not in names:
+            names = [current] + names          # a rule for a filter that doesn't exist (yet)
+        for name in names:
+            self.filter_combo.addItem(name, name)
+        index = self.filter_combo.findData(current or "")
+        self.filter_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.filter_combo.blockSignals(False)
+
+    @property
+    def tag_name(self) -> str:
+        return self.filter_combo.currentData() or ""
+
+    def _browse(self) -> None:
+        start = self.folder_edit.text() or str(config_module.load_readonly().clips_path())
+        chosen = get_existing_directory(self, "Choose Storage Folder", start)
+        if chosen:
+            self.folder_edit.setText(chosen)
+
+    def to_rule(self) -> config_module.StorageRule:
+        return config_module.StorageRule(tag_name=self.tag_name, folder=self.folder_edit.text().strip())
+
+
+class _MoveSignals(QObject):
+    progress = Signal(int, int)
+    finished = Signal(int)
+
+
 class FiltersSettingsPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._settings = config_module.load()
         self._tag_rows: list[_TagIconRow] = []
         self._auto_rows: list[_AutoFilterRow] = []
+        self._storage_rows: list[_StorageRuleRow] = []
 
         outer = QVBoxLayout(self)
 
@@ -379,6 +454,7 @@ class FiltersSettingsPage(QWidget):
 
         _add_tab("Filters", self._build_filters_tab())
         _add_tab("Auto Add Filter", self._build_auto_filter_tab())
+        _add_tab("Storage", self._build_storage_tab())
 
         tab_header.addStretch(1)
         outer.addLayout(tab_header)
@@ -505,6 +581,108 @@ class FiltersSettingsPage(QWidget):
         row.setParent(None)
         row.deleteLater()
 
+    # ------------------------------------------------------------ Storage tab
+
+    def _build_storage_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+
+        info = QLabel(
+            "Keep clips with a filter in a folder of their own. A new clip is saved "
+            "straight into its folder, and adding or removing a filter later moves the "
+            "clip to match. With several of these filters on one clip, the rule "
+            "highest in the list wins. Clips with none of them stay in the clips "
+            "folder (Settings > Clipping)."
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("color: gray;")
+        layout.addWidget(info)
+
+        scroll = SmoothScrollArea()
+        scroll.setWidgetResizable(True)
+        rows_container = QWidget()
+        self.storage_rows_layout = QVBoxLayout(rows_container)
+        self.storage_rows_layout.addStretch(1)
+        scroll.setWidget(rows_container)
+        layout.addWidget(scroll, stretch=1)
+
+        buttons = QHBoxLayout()
+        add_btn = CustomButton("+ Add Rule")
+        add_btn.clicked.connect(lambda: self._add_storage_row())
+        buttons.addWidget(add_btn)
+        buttons.addStretch(1)
+        self.move_existing_btn = CustomButton("Move Existing Clips Now")
+        self.move_existing_btn.setToolTip(
+            "Rules apply to new clips and to filter changes on their own. This moves the "
+            "clips already in the library that aren't in the folder their filters say.")
+        self.move_existing_btn.setProperty("_ag_no_autosave", True)
+        self.move_existing_btn.clicked.connect(self._move_existing)
+        buttons.addWidget(self.move_existing_btn)
+        layout.addLayout(buttons)
+
+        self.storage_status = QLabel("")
+        self.storage_status.setStyleSheet("color: gray;")
+        layout.addWidget(self.storage_status)
+
+        for rule in self._settings.storage_rules:
+            self._add_storage_row(rule.tag_name, rule.folder)
+        return page
+
+    def _add_storage_row(self, tag_name: str = "", folder: str = "") -> None:
+        row = _StorageRuleRow(tag_name, folder)
+        row.remove_btn.clicked.connect(lambda: self._remove_storage_row(row))
+        row.up_btn.clicked.connect(lambda: self._move_storage_row(row, -1))
+        row.down_btn.clicked.connect(lambda: self._move_storage_row(row, +1))
+        self.storage_rows_layout.insertWidget(len(self._storage_rows), row)
+        self._storage_rows.append(row)
+
+    def _remove_storage_row(self, row: "_StorageRuleRow") -> None:
+        self._storage_rows.remove(row)
+        row.setParent(None)
+        row.deleteLater()
+
+    def _move_storage_row(self, row: "_StorageRuleRow", step: int) -> None:
+        i = self._storage_rows.index(row)
+        j = i + step
+        if not 0 <= j < len(self._storage_rows):
+            return
+        self._storage_rows[i], self._storage_rows[j] = self._storage_rows[j], self._storage_rows[i]
+        self.storage_rows_layout.removeWidget(row)
+        self.storage_rows_layout.insertWidget(j, row)
+
+    def _move_existing(self) -> None:
+        from .. import storage
+        self.save(quiet=True)                   # the rules as they are on screen
+        settings = config_module.load()
+        todo = storage.pending_moves(settings)
+        if not todo:
+            self.storage_status.setText("Every clip is already in the folder its filters say.")
+            return
+        n = len(todo)
+        if not ask_confirm(
+            self, "Move Existing Clips",
+            f"Move {n} clip{'s' if n != 1 else ''} to the folder{'s' if n != 1 else ''} "
+            f"their filters say? Clips on another drive are copied there and then "
+            f"removed from where they are now.",
+            "Move",
+        ):
+            return
+        import threading
+        self.move_existing_btn.setEnabled(False)
+        self._move_signals = signals = _MoveSignals()
+        signals.progress.connect(lambda done, total: self.storage_status.setText(f"Moving clips… {done}/{total}"))
+        signals.finished.connect(self._move_existing_done)
+        threading.Thread(
+            target=lambda: signals.finished.emit(
+                storage.relocate_all(progress=lambda d, t: signals.progress.emit(d, t), settings=settings)),
+            name="afterglow-storage-move-all", daemon=True,
+        ).start()
+
+    def _move_existing_done(self, moved: int) -> None:
+        self.move_existing_btn.setEnabled(True)
+        self.storage_status.setText(f"Moved {moved} clip{'s' if moved != 1 else ''}.")
+        _notify_filter_display_changed(self)
+
     def refresh_dynamic_lists(self) -> None:
         """Re-reads the current set of filters from the DB -- called
         whenever Settings becomes visible again (see MainWindow), since
@@ -515,6 +693,8 @@ class FiltersSettingsPage(QWidget):
         self._reload_tag_rows()
         for row in self._auto_rows:
             row.filter_select.refresh_options()
+        for row in self._storage_rows:
+            row.refresh_options()
 
     # ------------------------------------------------------------ save
 
@@ -528,6 +708,13 @@ class FiltersSettingsPage(QWidget):
         settings.auto_filters = [
             row.to_rule() for row in self._auto_rows if row.to_rule().tag_names
         ]
+        # Storage Filters: half-filled rules are kept (so they survive autosave)
+        # but only complete ones are ever used (storage.active_rules).
+        settings.storage_rules = [
+            r for r in (row.to_rule() for row in self._storage_rows) if r.tag_name or r.folder
+        ]
+        from .. import storage
+        storage.remember_dirs(settings)
         config_module.save(settings)
 
         for row in self._tag_rows:

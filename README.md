@@ -73,6 +73,13 @@ Filters are picked in one panel everywhere: a card's Filters button, "Filters...
 right-click menu (for one clip or every selected clip) and the previewer's Filters button. It stays
 open while filters are ticked or added and closes on Done, Escape or a click elsewhere.
 
+Storage Filters (Settings > Filters > Storage) keep clips with a given filter in a folder of their
+own, for example every clip tagged "Ace" in `/mnt/games/Ace Clips`. New clips are saved straight into
+their folder, adding or removing a filter moves the clip to match (in the background, also across
+drives), and "Move Existing Clips Now" sorts the clips already in the library. When a clip has several
+such filters, the rule highest in the list wins; clips with none stay in the clips folder. Files dropped
+into a rule's folder are added to the library with that filter.
+
 Clicking a clip opens the previewer at once, with a loading indicator in the video area until the
 clip's first frame is ready.
 

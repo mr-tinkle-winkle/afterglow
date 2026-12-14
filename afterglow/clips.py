@@ -553,7 +553,8 @@ def _make_card_thumbnail(video_id: int, path: Path) -> None:
 _AUTO = object()
 
 
-def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUTO) -> Video:
+def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUTO,
+                 extra_tags: "list[str] | None" = None) -> Video:
     """
     The full hotkey-press pipeline. Returns the newly-created library Video.
 
@@ -640,8 +641,27 @@ def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUT
         requested_duration = raw_duration - trim_start
 
         stage = keyframes.TRIM_FINISHED  # set before attempting it (or the skip-branch below) for the same reason
-        clips_dir = settings.clips_path()
-        clips_dir.mkdir(parents=True, exist_ok=True)
+        # Storage Filters: the clip is written straight into the folder its filters
+        # pick (the Auto Add Filter result, normally ready long before OBS's save is),
+        # so it never has to be moved afterwards.
+        auto_tags_thread.join(timeout=10)
+        auto_tag_names = list(auto_tags_box[0] if auto_tags_box else [])
+        # filters asked for with the capture (cli.py trigger --filter) count too
+        for extra in extra_tags or []:
+            if extra.strip() and extra.strip() not in auto_tag_names:
+                auto_tag_names.append(extra.strip())
+        try:
+            from . import storage
+            clips_dir = storage.target_dir_for_tags(auto_tag_names, settings)
+        except Exception as e:  # noqa: BLE001 -- never cost a clip over a storage rule
+            print(f"Storage Filters couldn't be evaluated: {e}")
+            clips_dir = settings.clips_path()
+        try:
+            clips_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            print(f"Storage folder {clips_dir} is unavailable ({e}); using the clips folder.")
+            clips_dir = settings.clips_path()
+            clips_dir.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         # Filename is just the timestamp now (not prefixed with the clip
         # config's name) -- the config's name still shows up in the title
@@ -736,8 +756,6 @@ def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUT
             clip_config_id=clip_cfg.id,
             duration=actual_duration,
         )
-        auto_tags_thread.join(timeout=10)
-        auto_tag_names = auto_tags_box[0] if auto_tags_box else []
         if auto_tag_names:
             for tag_name in auto_tag_names:
                 add_tag_to_video(video.id, tag_name)

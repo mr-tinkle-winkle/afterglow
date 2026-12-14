@@ -124,6 +124,16 @@ class AutoFilterRule:
 
 
 @dataclass
+class StorageRule:
+    """Storage Filters (Settings > Filters > Storage): clips with this filter
+    are kept in `folder` instead of the clips folder. Rules are in priority
+    order -- a clip with several such filters goes to the first rule's folder.
+    See storage.py."""
+    tag_name: str = ""
+    folder: str = ""
+
+
+@dataclass
 class CardInfoSettings:
     """What's shown on a Library card besides the thumbnail/title/
     favorite-star, toggled from the Library's "Info" dropdown (next to
@@ -389,6 +399,11 @@ class AppSettings:
     youtube: YouTubeSettings = field(default_factory=YouTubeSettings)
     filter_display: FilterDisplaySettings = field(default_factory=FilterDisplaySettings)
     auto_filters: list[AutoFilterRule] = field(default_factory=list)
+    storage_rules: list[StorageRule] = field(default_factory=list)
+    # Every folder a storage rule has ever pointed at: clips still sitting in one
+    # (after a rule's folder was changed or the rule removed) are moved to where
+    # their filters now say -- see storage.managed_dirs().
+    storage_known_dirs: list[str] = field(default_factory=list)
     card_info: CardInfoSettings = field(default_factory=CardInfoSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
 
@@ -438,6 +453,8 @@ def _load_uncached() -> AppSettings:
             old_tag = rule.pop("tag_name")
             rule["tag_names"] = [old_tag] if old_tag else []
         auto_filters.append(AutoFilterRule(**_known(AutoFilterRule, rule)))
+
+    storage_rules = [StorageRule(**_known(StorageRule, dict(rule))) for rule in raw.get("storage_rules", [])]
 
     card_info = CardInfoSettings(**_known(CardInfoSettings, raw.get("card_info", {})))
     appearance_raw = dict(raw.get("appearance", {}))
@@ -570,13 +587,13 @@ def _load_uncached() -> AppSettings:
     top_level = {
         k: v for k, v in raw.items()
         if k in AppSettings.__dataclass_fields__ and k not in (
-            "obs", "youtube", "filter_display", "auto_filters", "card_info", "appearance", "clip_indicator",
+            "obs", "youtube", "filter_display", "auto_filters", "storage_rules", "card_info", "appearance", "clip_indicator",
             "default_to_fullscreen",  # old field, folded into appearance.startup_window_mode above
         )
     }
     settings = AppSettings(
         obs=obs, clip_indicator=clip_indicator, youtube=youtube, filter_display=filter_display,
-        auto_filters=auto_filters, card_info=card_info, appearance=appearance, **top_level,
+        auto_filters=auto_filters, storage_rules=storage_rules, card_info=card_info, appearance=appearance, **top_level,
     )
     _ensure_dirs(settings)
     return settings

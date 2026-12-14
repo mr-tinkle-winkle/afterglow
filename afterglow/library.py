@@ -417,7 +417,27 @@ def rename_tag(tag_id: int, new_name: str) -> None:
         ).fetchone()
         if existing is not None:
             raise LibraryError(f"A tag named '{new_name}' already exists.")
+        old_name = conn.execute("SELECT name FROM tags WHERE id = ?", (tag_id,)).fetchone()
         conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
+    # Rules name their filter: follow the rename (Storage Filters and Auto Add Filter).
+    if old_name is not None and old_name["name"] != new_name:
+        _rename_in_rules(old_name["name"], new_name)
+
+
+def _rename_in_rules(old: str, new: str) -> None:
+    settings = config.load()
+    changed = False
+    for rule in settings.storage_rules:
+        if rule.tag_name.casefold() == old.casefold():
+            rule.tag_name = new
+            changed = True
+    for rule in settings.auto_filters:
+        names = [new if n.casefold() == old.casefold() else n for n in rule.tag_names]
+        if names != rule.tag_names:
+            rule.tag_names = names
+            changed = True
+    if changed:
+        config.save(settings)
 
 
 def set_tag_icon(tag_id: int, icon_path: str | None) -> None:
@@ -547,6 +567,25 @@ def rename_video(video_id: int, title: str | None = None, description: str | Non
         except OSError:
             pass
     return result
+
+
+def set_video_path(video_id: int, new_path) -> Video:
+    """Point a clip's row at its file's new location (storage.relocate moved it)."""
+    new_path = Path(new_path)
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+        if row is None:
+            raise LibraryError(f"No video with id {video_id}")
+        old_path = row["path"]
+        conn.execute("UPDATE videos SET path = ?, filename = ? WHERE id = ?",
+                     (str(new_path), new_path.name, video_id))
+    write_library_manifest()
+    from .nle import store  # lazy: avoids an import cycle
+    try:
+        store.repoint_video_sources(video_id, old_path, str(new_path))
+    except OSError:
+        pass
+    return get_video(video_id)
 
 
 def delete_video(video_id: int, delete_file: bool = True) -> None:
@@ -718,7 +757,7 @@ def repair_incorrect_creation_dates() -> list[int]:
 def _is_work_file(entry: Path) -> bool:
     import re
     name = entry.name
-    return (".render_tmp" in name or re.search(r"\.part\d+\.[^.]+$", name) is not None
+    return (".render_tmp" in name or ".storage_tmp" in name or re.search(r"\.part\d+\.[^.]+$", name) is not None
             or name.endswith(".audio.m4a") or re.search(r"\.chunk\d+\.[^.]+$", name) is not None)
 
 
@@ -744,7 +783,10 @@ def scan_and_ingest_new_videos() -> list[Video]:
     """
     settings = config.load()
     clips_dir = settings.clips_path()
-    if not clips_dir.is_dir():
+    # Storage Filters: the rule folders are library folders too.
+    from . import storage
+    scan_dirs = [d for d in [clips_dir] + storage.rule_dirs(settings) if d.is_dir()]
+    if not scan_dirs:
         return []
 
     with db.get_conn() as conn:
@@ -755,7 +797,15 @@ def scan_and_ingest_new_videos() -> list[Video]:
                 conn.execute("UPDATE videos SET local_deleted = 0 WHERE id = ?", (row["id"],))
 
     newly_added = []
-    for entry in sorted(clips_dir.iterdir()):
+    seen_dirs: set = set()
+    entries = []
+    for d in scan_dirs:
+        key = d.resolve()
+        if key in seen_dirs:
+            continue
+        seen_dirs.add(key)
+        entries.extend(sorted(d.iterdir()))
+    for entry in entries:
         if entry.is_dir():
             continue  # implicitly skips the "Edit Backups" folder itself
         if entry.suffix.lower() not in KNOWN_VIDEO_EXTENSIONS:
@@ -779,7 +829,14 @@ def scan_and_ingest_new_videos() -> list[Video]:
         # either, so this is the best available answer, not a
         # guaranteed-perfect one.
         ingested_at = datetime.fromtimestamp(entry.stat().st_mtime, tz=timezone.utc).isoformat()
-        newly_added.append(add_video(entry, title=entry.stem, created_at=ingested_at))
+        video = add_video(entry, title=entry.stem, created_at=ingested_at)
+        # Storage Filters: a clip dropped into a rule's folder gets that rule's filter,
+        # so it belongs where it was put (and isn't moved back out of it).
+        rule_tag = storage.tag_for_dir(entry.parent, settings)
+        if rule_tag:
+            add_tag_to_video(video.id, rule_tag)
+            video = get_video(video.id)
+        newly_added.append(video)
     if newly_added:
         write_library_manifest()
     return newly_added
@@ -864,6 +921,13 @@ def add_tag_to_video(video_id: int, tag_name: str) -> None:
     write_library_manifest()
     if changed:
         _notify_metadata(video_id, "tags")
+        _storage_follow(video_id)
+
+
+def _storage_follow(video_id: int) -> None:
+    """Storage Filters: a filter change can mean the clip belongs in another folder."""
+    from . import storage
+    storage.relocate_soon(video_id)
 
 
 def remove_tag_from_video(video_id: int, tag_name: str) -> None:
@@ -877,6 +941,7 @@ def remove_tag_from_video(video_id: int, tag_name: str) -> None:
     write_library_manifest()
     if changed:
         _notify_metadata(video_id, "tags")
+        _storage_follow(video_id)
 
 
 # ---------------------------------------------------------------- editor integration
