@@ -76,6 +76,15 @@ class FilterDisplaySettings:
     show_filter_icons: bool = True
     # "above" | "below" | "vtile_left" | "vtile_right"
     filter_icon_location: str = "above"
+    # Auto-crop EVERY filter icon to this shape ("" = off: each filter's own
+    # crop setting applies). With it on, each filter also gets a background
+    # colour inside the shape (automatic: the opposite of the icon's most
+    # common colour). See gui/filter_icons.py.
+    crop_all_icons: str = ""
+    # Order of the filters menu (the panel for adding filters to clips):
+    # "" = as always (categories), "recent" = most recently used first,
+    # "common" = on the most clips first. Remembered from the menu itself.
+    add_menu_sort: str = ""
 
 
 @dataclass

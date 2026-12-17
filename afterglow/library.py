@@ -8,6 +8,7 @@ about the database; library.py is the glue.
 from __future__ import annotations
 
 import os
+import time
 import re
 import shutil
 import sqlite3
@@ -454,6 +455,35 @@ def tag_icons() -> dict[str, str]:
             "SELECT name, icon_path FROM tags WHERE icon_path IS NOT NULL AND icon_path != ''"
         ).fetchall()
         return {r["name"]: r["icon_path"] for r in rows}
+
+
+ICON_SHAPES = ("circle", "hexagon", "squircle")
+
+
+def set_tag_icon_shape(tag_id: int, shape: str | None) -> None:
+    """Auto-crop the filter's icon to a shape (ICON_SHAPES), or None for none.
+    Settings > Filters > Display > "Crop All Filter Icons" overrides it."""
+    if shape not in ICON_SHAPES:
+        shape = None
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET icon_shape = ? WHERE id = ?", (shape, tag_id))
+
+
+def set_tag_icon_background(tag_id: int, color: str | None) -> None:
+    """Background behind the icon inside its shape when every icon is cropped
+    (a hex string), or None for automatic (gui/filter_icons.default_background)."""
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET icon_bg = ? WHERE id = ?", (color or None, tag_id))
+
+
+def tag_icon_styles() -> dict[str, tuple[str, str]]:
+    """{tag_name: (icon_shape or "", icon_bg or "")} for every tag that has either set."""
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT name, icon_shape, icon_bg FROM tags "
+            "WHERE (icon_shape IS NOT NULL AND icon_shape != '') OR (icon_bg IS NOT NULL AND icon_bg != '')"
+        ).fetchall()
+        return {r["name"]: (r["icon_shape"] or "", r["icon_bg"] or "") for r in rows}
 
 
 def set_tag_outline_color(tag_id: int, outline_color: str | None) -> None:
@@ -918,10 +948,23 @@ def add_tag_to_video(video_id: int, tag_name: str) -> None:
         cur = conn.execute("INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)",
                            (video_id, tag_id))
         changed = cur.rowcount > 0
+        if changed:
+            conn.execute("UPDATE tags SET last_used_at = ? WHERE id = ?", (time.time(), tag_id))
     write_library_manifest()
     if changed:
         _notify_metadata(video_id, "tags")
         _storage_follow(video_id)
+
+
+def tag_usage() -> dict[str, tuple[int, float]]:
+    """{tag_name: (number of clips with it, last time it was added to a clip
+    or 0)} for every tag -- the filters menu's sort orders."""
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT t.name AS name, COUNT(vt.video_id) AS n, COALESCE(t.last_used_at, 0) AS used "
+            "FROM tags t LEFT JOIN video_tags vt ON vt.tag_id = t.id GROUP BY t.id"
+        ).fetchall()
+        return {r["name"]: (r["n"], r["used"]) for r in rows}
 
 
 def _storage_follow(video_id: int) -> None:

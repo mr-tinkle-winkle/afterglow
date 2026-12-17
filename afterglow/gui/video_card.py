@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from .. import library, thumbnails, config as config_module
 from .resources import resource_qpixmap
 from . import theme_fx, theme_presets, thumb_loader
+from .filter_icons import IconStyles, filter_icon
 from .pixmap_effects import resolve_border_pixmap, hue_shift_pixmap_cached, silhouette_outline_pixmap_cached
 from .rounded_rect import rounded_rect_path, round_pixmap_corners
 from .theme import Theme
@@ -409,6 +410,7 @@ class VideoCard(QWidget):
         info_settings = settings.card_info
         icons = library.tag_icons()
         self._tag_outline_colors = library.tag_outline_colors()
+        self._icon_styles = IconStyles.load(settings)
         show_filters = info_settings.show_filters
         matching = [(t, icons[t]) for t in video.tags if t in icons]
 
@@ -688,13 +690,14 @@ class VideoCard(QWidget):
             # call handles any further per-video downscaling from there,
             # which is cheap (a single native scale, not a per-pixel
             # Python loop) regardless of how many times it happens.
-            icon_pixmap = QPixmap(path).scaled(
-                QSize(reserved, reserved), Qt.KeepAspectRatio, Qt.SmoothTransformation
-            )
+            # (auto-cropped to the filter's shape, if any -- gui/filter_icons.py)
+            icon_pixmap = filter_icon(tag_name, path, reserved, self._icon_styles)
+            if icon_pixmap is None:
+                continue
             if self._appearance.filter_outline_enabled:
                 outline_hex = self._tag_outline_colors.get(tag_name, self._appearance.card_text_outline_color)
                 icon_pixmap = silhouette_outline_pixmap_cached(
-                    f"{path}@{reserved}", icon_pixmap, QColor(outline_hex), width=3
+                    f"{path}@{reserved}@{self._icon_styles.key(tag_name)}", icon_pixmap, QColor(outline_hex), width=3
                 )
             icon_label = _FilterIconLabel(tag_name, icon_pixmap, icon_size, container)
             icon_label.left_clicked.connect(self.filter_left_clicked.emit)

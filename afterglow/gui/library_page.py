@@ -17,6 +17,7 @@ import time
 import traceback
 
 from pathlib import Path
+from .filter_icons import IconStyles, filter_icon
 from PySide6.QtCore import Qt, Signal, QSize, QFileSystemWatcher, QTimer, QRectF
 from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QPalette
 from PySide6.QtWidgets import (
@@ -502,15 +503,12 @@ class _VideoGridTab(QWidget):
 
         all_tags = library.all_known_tags()
         grouped, uncategorized = library.tags_grouped_by_category()
-        tag_icon_paths = library.tag_icons()  # {tag_name: icon_path}, only for tags that have one set
+        tag_icon_paths = library.tag_icons()
+        icon_styles = IconStyles.load()  # {tag_name: icon_path}, only for tags that have one set
 
         def _make_checkbox(tag: str, target_layout: QVBoxLayout) -> None:
             leading_icon = None
-            icon_path = tag_icon_paths.get(tag)
-            if icon_path and Path(icon_path).exists():
-                pixmap = QPixmap(icon_path)
-                if not pixmap.isNull():
-                    leading_icon = pixmap
+            leading_icon = filter_icon(tag, tag_icon_paths.get(tag), 64, icon_styles)
             checkbox = FilterCheckBox(tag, leading_icon=leading_icon)
             if tag in self._excluded_tags:
                 checkbox.set_state(FILTER_STATE_EXCLUDE)
@@ -1020,6 +1018,7 @@ class _VideoGridTab(QWidget):
             tuple(rows),
             tuple(sorted(library.tag_icons().items())),
             tuple(sorted(library.tag_outline_colors().items())),
+            tuple(sorted(library.tag_icon_styles().items())),
             # NOT self._font_scale: apply_scale() already updates existing
             # cards in place on resize, so it never needs a rebuild (it
             # was here briefly and made the first click after every

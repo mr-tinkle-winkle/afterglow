@@ -69,7 +69,13 @@ tagging, favoriting, deleting or uploading a clip, or capturing a new one, rebui
 and nothing else -- scroll position and selection stay. Searching, filtering and sorting hide,
 show and re-order the existing cards.
 
-Filters are picked in one panel everywhere: a card's Filters button, "Filters..." in a card's
+Filter icons can be auto-cropped to a circle, hexagon or squircle (Settings > Filters, per filter), or
+all at once with "Crop All Filter Icons", which also gives each filter a background colour inside the
+shape (automatically the opposite of the icon's most common colour). Photos fill the shape; logos with
+transparency are fitted inside it.
+
+Filters are picked in one panel everywhere (with a search box and a Default / Recently Used / Most
+Common sort on top): a card's Filters button, "Filters..." in a card's
 right-click menu (for one clip or every selected clip) and the previewer's Filters button. It stays
 open while filters are ticked or added and closes on Done, Escape or a click elsewhere.
 

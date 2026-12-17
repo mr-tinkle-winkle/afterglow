@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QMenu, QWidgetAction, QDialog, QButtonGroup, QStackedWidget,
 )
 from PySide6.QtCore import Qt, QObject, Signal
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor, QPixmap, QPainter, QPen
 from pathlib import Path
 
 from .. import library
@@ -41,6 +41,7 @@ from .custom_checkbox import CustomCheckBox
 from .themed_dialogs import get_color, get_open_file_name, get_text, get_existing_directory
 from .custom_message_dialog import ask_confirm
 from .themed_frame import ThemedFrame
+from .filter_icons import IconStyles, SHAPE_LABELS, default_background, filter_icon
 from .custom_message_dialog import show_message
 
 _ICON_LOCATIONS = [
@@ -68,12 +69,16 @@ def _notify_filter_display_changed(widget) -> None:
 class _TagIconRow(QFrame):
     def __init__(self, tag_id: int, tag_name: str, icon_path: str | None,
                  category_id: int | None, categories: list[tuple[int, str]],
-                 outline_color: str | None = None, parent=None):
+                 outline_color: str | None = None, icon_shape: str = "", icon_bg: str = "",
+                 crop_all: str = "", parent=None):
         super().__init__(parent)
         self.tag_id = tag_id
         self.tag_name = tag_name
         self.icon_path = icon_path or ""
         self.outline_color = outline_color or ""
+        self.icon_shape = icon_shape or ""
+        self.icon_bg = icon_bg or ""
+        self.crop_all = crop_all or ""
 
         row = QHBoxLayout(self)
         row.setContentsMargins(2, 2, 2, 2)
@@ -88,7 +93,8 @@ class _TagIconRow(QFrame):
         row.addWidget(self.category_combo)
 
         self.icon_thumb = QLabel()
-        self.icon_thumb.setFixedSize(24, 24)
+        self.icon_thumb.setFixedSize(28, 28)
+        self.icon_thumb.setAlignment(Qt.AlignCenter)
         row.addWidget(self.icon_thumb)
 
         self.icon_preview = QLabel(self._icon_summary())
@@ -116,6 +122,29 @@ class _TagIconRow(QFrame):
         outline_pick_btn = CustomButton("Outline...")
         outline_pick_btn.clicked.connect(self._pick_outline_color)
         row.addWidget(outline_pick_btn)
+
+        # Auto-crop the icon to a shape (gui/filter_icons.py). With "Crop All
+        # Filter Icons" on, that shape wins and this box shows it, disabled --
+        # and the background controls appear instead.
+        self.shape_combo = CustomComboBox()
+        self.shape_combo.setStyleSheet(combo_box_stylesheet(config_module.load_readonly().appearance))
+        for label, value in SHAPE_LABELS:
+            self.shape_combo.addItem(f"Crop: {label}", value)
+        self.shape_combo.setToolTip("Auto-crop this filter's icon to a shape")
+        self.shape_combo.currentIndexChanged.connect(self._store_shape)
+        row.addWidget(self.shape_combo)
+
+        self.bg_edit = CustomLineEdit(self.icon_bg)
+        self.bg_edit.setMaxLength(9)
+        self.bg_edit.setFixedWidth(80)
+        self.bg_edit.setToolTip("Background inside the shape (empty = the opposite of the icon's most common colour)")
+        self.bg_edit.editingFinished.connect(self._store_background)
+        row.addWidget(self.bg_edit)
+        self.bg_pick_btn = CustomButton("Background...")
+        self.bg_pick_btn.clicked.connect(self._pick_background)
+        row.addWidget(self.bg_pick_btn)
+        self.set_crop_all(self.crop_all, refresh=False)
+        self._update_bg_placeholder()
 
         rename_btn = CustomButton("Rename")
         rename_btn.clicked.connect(self._rename)
@@ -151,18 +180,79 @@ class _TagIconRow(QFrame):
     def _icon_summary(self) -> str:
         return self.icon_path.rsplit("/", 1)[-1] if self.icon_path else "(no icon)"
 
+    def _styles(self) -> IconStyles:
+        return IconStyles(self.crop_all, {self.tag_name: (self.icon_shape, self.icon_bg)})
+
     def _update_icon_thumb(self) -> None:
-        """A real scaled preview of the chosen icon file, next to its
-        filename -- per the direct request, since the filename alone
-        doesn't show what the icon actually looks like."""
-        if self.icon_path and Path(self.icon_path).exists():
-            pixmap = QPixmap(self.icon_path)
-            if not pixmap.isNull():
-                self.icon_thumb.setPixmap(
-                    pixmap.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                )
-                return
-        self.icon_thumb.clear()
+        """A real preview of the icon as cards show it (cropped to its shape,
+        on its background) -- the filename alone doesn't show what it looks like."""
+        pixmap = filter_icon(self.tag_name, self.icon_path, 28, self._styles())
+        if pixmap is not None:
+            self.icon_thumb.setPixmap(pixmap)
+        else:
+            self.icon_thumb.clear()
+        self._update_bg_placeholder()
+
+    def _update_bg_placeholder(self) -> None:
+        if hasattr(self, "bg_edit"):
+            if self.icon_path and Path(self.icon_path).exists():
+                self.bg_edit.setPlaceholderText(f"auto {default_background(self.icon_path).name()}")
+            else:
+                self.bg_edit.setPlaceholderText("(auto)")
+
+    def set_crop_all(self, shape: str, refresh: bool = True) -> None:
+        """Settings > Filters > Display > Crop All Filter Icons changed."""
+        self.crop_all = shape or ""
+        self.shape_combo.blockSignals(True)
+        index = self.shape_combo.findData(self.crop_all or self.icon_shape)
+        self.shape_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.shape_combo.blockSignals(False)
+        self.shape_combo.setEnabled(not self.crop_all)
+        self.shape_combo.setToolTip("Set for every filter by Crop All Filter Icons" if self.crop_all
+                                    else "Auto-crop this filter's icon to a shape")
+        self.bg_edit.setVisible(bool(self.crop_all))
+        self.bg_pick_btn.setVisible(bool(self.crop_all))
+        if refresh:
+            self._update_icon_thumb()
+
+    def _store_shape(self) -> None:
+        if self.crop_all:
+            return
+        self.icon_shape = self.shape_combo.currentData() or ""
+        library.set_tag_icon_shape(self.tag_id, self.icon_shape or None)
+        self._update_icon_thumb()
+        _notify_filter_display_changed(self)
+
+    def _store_background(self) -> None:
+        text = self.bg_edit.text().strip()
+        if text and not QColor(text).isValid():
+            return
+        self.icon_bg = text
+        library.set_tag_icon_background(self.tag_id, text or None)
+        self._update_icon_thumb()
+        _notify_filter_display_changed(self)
+
+    def _pick_background(self) -> None:
+        current = QColor(self.bg_edit.text().strip())
+        if not current.isValid():
+            current = default_background(self.icon_path) if self.icon_path else QColor("#808080")
+        color = get_color(current, self, "Choose Icon Background")
+        if color.isValid():
+            self.bg_edit.setText(color.name())
+            self._store_background()
+
+    def paintEvent(self, event) -> None:
+        # A dividing line under each filter, so one filter's controls are
+        # easy to follow across the row.
+        super().paintEvent(event)
+        a = config_module.load_readonly().appearance
+        color = QColor(a.card_text_color) if QColor(a.card_text_color).isValid() else QColor("#888888")
+        color.setAlpha(90)
+        p = QPainter(self)
+        p.setPen(QPen(color, 1))
+        y = self.height() - 1
+        p.drawLine(2, y, self.width() - 2, y)
+        p.end()
 
     def _browse_icon(self) -> None:
         path, _ = get_open_file_name(
@@ -485,6 +575,18 @@ class FiltersSettingsPage(QWidget):
         self.icon_location_combo.setCurrentIndex(index if index >= 0 else 0)
         form.addRow("Filter Icons Location:", self.icon_location_combo)
 
+        self.crop_all_combo = CustomComboBox()
+        self.crop_all_combo.setStyleSheet(combo_box_stylesheet(config_module.load_readonly().appearance))
+        self.crop_all_combo.addItem("Off (each filter's own crop)", "")
+        for label, value in SHAPE_LABELS[1:]:
+            self.crop_all_combo.addItem(label, value)
+        index = self.crop_all_combo.findData(getattr(self._settings.filter_display, "crop_all_icons", ""))
+        self.crop_all_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.crop_all_combo.setToolTip("Auto-crop every filter icon to one shape; each filter then gets a "
+                                       "background colour inside it")
+        self.crop_all_combo.currentIndexChanged.connect(self._on_crop_all_changed)
+        form.addRow("Crop All Filter Icons:", self.crop_all_combo)
+
         layout.addWidget(display_group)
 
         icons_group = CustomGroupBox("Tag Icons")
@@ -506,6 +608,11 @@ class FiltersSettingsPage(QWidget):
         self._reload_tag_rows()
         return page
 
+    def _on_crop_all_changed(self, _index: int) -> None:
+        shape = self.crop_all_combo.currentData() or ""
+        for row in self._tag_rows:
+            row.set_crop_all(shape)
+
     def _add_new_tag(self) -> None:
         from .add_filter_dialog import AddFilterDialog
         dialog = AddFilterDialog(library.all_categories(), parent=self)
@@ -526,12 +633,15 @@ class FiltersSettingsPage(QWidget):
         self._tag_rows = []
         icons = library.tag_icons()
         outline_colors = library.tag_outline_colors()
+        styles = library.tag_icon_styles()
         category_ids = library.tag_category_ids()
         categories = library.all_categories()
+        crop_all = self.crop_all_combo.currentData() or "" if hasattr(self, "crop_all_combo") else ""
         for tag_id, tag_name in library.all_tags_with_ids():
+            shape, bg = styles.get(tag_name, ("", ""))
             row = _TagIconRow(
                 tag_id, tag_name, icons.get(tag_name), category_ids.get(tag_id), categories,
-                outline_color=outline_colors.get(tag_name),
+                outline_color=outline_colors.get(tag_name), icon_shape=shape, icon_bg=bg, crop_all=crop_all,
             )
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._tag_rows.append(row)
@@ -705,6 +815,7 @@ class FiltersSettingsPage(QWidget):
         settings.filter_display.show_filter_names = self.show_names_check.isChecked()
         settings.filter_display.show_filter_icons = self.show_icons_check.isChecked()
         settings.filter_display.filter_icon_location = self.icon_location_combo.currentData()
+        settings.filter_display.crop_all_icons = self.crop_all_combo.currentData() or ""
         settings.auto_filters = [
             row.to_rule() for row in self._auto_rows if row.to_rule().tag_names
         ]

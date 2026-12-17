@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS tags (
     icon_path   TEXT,                    -- optional icon shown above/below clip thumbnails
     category_id INTEGER,                 -- NULL = uncategorized, shown loose in the Filters dropdown
     outline_color TEXT,                  -- optional per-tag override for Filter Outline's color (NULL = use the global default)
+    icon_shape  TEXT,                    -- auto-crop shape for the icon: circle / hexagon / squircle (NULL = none)
+    icon_bg     TEXT,                    -- background behind the icon when every icon is cropped (NULL = automatic)
+    last_used_at REAL,                   -- last time it was added to a clip (the filters menu's "Recently Used" sort)
     FOREIGN KEY (category_id) REFERENCES filter_categories(id) ON DELETE SET NULL
 );
 
@@ -133,6 +136,9 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE clip_configs ADD COLUMN {col} {ddl}")
     if not _has_column(conn, "tags", "outline_color"):
         conn.execute("ALTER TABLE tags ADD COLUMN outline_color TEXT")
+    for col, ddl in (("icon_shape", "TEXT"), ("icon_bg", "TEXT"), ("last_used_at", "REAL")):
+        if not _has_column(conn, "tags", col):
+            conn.execute(f"ALTER TABLE tags ADD COLUMN {col} {ddl}")
     for col, ddl in (
         ("upload_state", "TEXT"),
         ("upload_error", "TEXT"),

@@ -11,7 +11,12 @@ any number of checkboxes just works.
 
 Content matches the Library's Filters list: categories as group boxes,
 uncategorized tags below, tag icons as leading icons, and a "+ Add
-Filter" button that opens the shared AddFilterDialog. Tag changes are
+Filter" button that opens the shared AddFilterDialog. A search box and a
+sort choice sit on top: Default (that layout), Recently Used (last added to
+a clip first, library.tag_usage) or Most Common (on the most clips first) --
+the sorted orders are one flat list; the choice is remembered
+(FilterDisplaySettings.add_menu_sort). Enter in the search box ticks the
+first filter shown. Tag changes are
 written straight to the library and reported via `tags_changed`.
 
 It is the ONE filters selector for a clip: the previewer's Filters
@@ -25,6 +30,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .filter_icons import IconStyles, filter_icon
 from PySide6.QtCore import Qt, QRectF, Signal, QObject, QEvent, QPoint
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel, QDialog
@@ -37,6 +43,9 @@ from .custom_checkbox import CustomCheckBox
 from .custom_group_box import CustomGroupBox
 from .custom_button import CustomButton
 from .smooth_scroll_area import SmoothScrollArea
+from .custom_line_edit import CustomLineEdit
+from .custom_combo_box import CustomComboBox
+from .custom_combo_style import combo_box_stylesheet
 
 PANEL_WIDTH = 300
 MAX_BODY_HEIGHT = 420
@@ -76,50 +85,53 @@ class PreviewFiltersPanel(QWidget):
                 w.setParent(None)
                 w.deleteLater()
 
+    SORTS = (("Default", ""), ("Recently Used", "recent"), ("Most Common", "common"))
+
     def _build(self) -> None:
         self._clear()
-        videos = [library.get_video(v) for v in self._video_ids]
-        tag_icon_paths = library.tag_icons()
+        self._videos = [library.get_video(v) for v in self._video_ids]
+        self._tag_icon_paths = library.tag_icons()
+        self._icon_styles = IconStyles.load()
+        if not hasattr(self, "_search"):
+            self._search = ""
+            sort = getattr(config_module.load_readonly().filter_display, "add_menu_sort", "")
+            self._sort = sort if sort in ("", "recent", "common") else ""
 
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(6, 6, 6, 6)
+        # search + sort, above the list
+        top = QHBoxLayout()
+        self.search_edit = CustomLineEdit(self._search)
+        self.search_edit.setPlaceholderText("Search filters...")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.textChanged.connect(self._on_search)
+        self.search_edit.returnPressed.connect(self._toggle_first_match)
+        top.addWidget(self.search_edit, stretch=1)
+        self.sort_combo = CustomComboBox()
+        self.sort_combo.setStyleSheet(combo_box_stylesheet(self._appearance))
+        for label, value in self.SORTS:
+            self.sort_combo.addItem(label, value)
+        self.sort_combo.setCurrentIndex(max(0, self.sort_combo.findData(self._sort)))
+        self.sort_combo.setToolTip("Order: Default (by category), Recently Used, Most Common")
+        self.sort_combo.currentIndexChanged.connect(self._on_sort)
+        top.addWidget(self.sort_combo)
+        self._outer.addLayout(top)
 
-        def make_checkbox(tag: str, target_layout: QVBoxLayout) -> None:
-            leading_icon = None
-            icon_path = tag_icon_paths.get(tag)
-            if icon_path and Path(icon_path).exists():
-                pixmap = QPixmap(icon_path)
-                if not pixmap.isNull():
-                    leading_icon = pixmap
-            checkbox = CustomCheckBox(tag, leading_icon=leading_icon)
-            checkbox.setChecked(all(tag in v.tags for v in videos))
-            checkbox.toggled.connect(lambda checked, t=tag: self._toggle(t, checked))
-            target_layout.addWidget(checkbox)
-
-        all_tags = library.all_known_tags()
-        grouped, uncategorized = library.tags_grouped_by_category()
-        if not all_tags:
-            label = QLabel("(no filters yet)")
-            label.setStyleSheet("color: gray;")
-            layout.addWidget(label)
-        for category_name, tag_names in grouped.items():
-            group = CustomGroupBox(category_name)
-            group_layout = group.make_layout(QVBoxLayout)
-            for tag in tag_names:
-                make_checkbox(tag, group_layout)
-            layout.addWidget(group)
-        for tag in uncategorized:
-            make_checkbox(tag, layout)
-        layout.addStretch(1)
+        self._content = QWidget()
+        self._body = QVBoxLayout(self._content)
+        self._body.setContentsMargins(6, 6, 6, 6)
+        self._fill_body(apply_search=False)
+        # the list's height is that of the WHOLE list, so the panel doesn't
+        # shrink and jump while typing a search
+        full_height = min(self._content.sizeHint().height() + 12, MAX_BODY_HEIGHT)
+        if self._search:
+            self._fill_body()
 
         scroll = SmoothScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setAttribute(Qt.WA_TranslucentBackground, True)
         scroll.viewport().setAutoFillBackground(False)
-        scroll.setWidget(content)
-        scroll.setFixedHeight(min(content.sizeHint().height() + 12, MAX_BODY_HEIGHT))
+        scroll.setWidget(self._content)
+        scroll.setFixedHeight(full_height)
         self._outer.addWidget(scroll)
         self._scroll = scroll
 
@@ -132,6 +144,78 @@ class PreviewFiltersPanel(QWidget):
         row.addWidget(done_btn)
         self._outer.addLayout(row)
         self.adjustSize()
+        self.search_edit.setFocus()
+
+    def _ordered_tags(self) -> "list[tuple[str | None, list[str]]]":
+        """[(group title or None, tags)] in the chosen order."""
+        all_tags = library.all_known_tags()
+        if self._sort in ("recent", "common"):
+            usage = library.tag_usage()
+            pos = {t: i for i, t in enumerate(all_tags)}
+            if self._sort == "recent":
+                key = lambda t: (-usage.get(t, (0, 0))[1], -usage.get(t, (0, 0))[0], pos[t])
+            else:
+                key = lambda t: (-usage.get(t, (0, 0))[0], -usage.get(t, (0, 0))[1], pos[t])
+            return [(None, sorted(all_tags, key=key))]
+        grouped, uncategorized = library.tags_grouped_by_category()
+        return [(name, tags) for name, tags in grouped.items()] + [(None, list(uncategorized))]
+
+    def _fill_body(self, apply_search: bool = True) -> None:
+        while self._body.count():
+            item = self._body.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self._checkboxes: dict = {}
+        needle = self._search.strip().casefold() if apply_search else ""
+        sections = [(title, [t for t in tags if needle in t.casefold()]) for title, tags in self._ordered_tags()]
+        if not any(tags for _t, tags in sections):
+            label = QLabel("(no filters yet)" if not needle else "(no matching filters)")
+            label.setStyleSheet("color: gray;")
+            self._body.addWidget(label)
+
+        def make_checkbox(tag: str, target_layout: QVBoxLayout) -> None:
+            leading_icon = filter_icon(tag, self._tag_icon_paths.get(tag), 64, self._icon_styles)
+            checkbox = CustomCheckBox(tag, leading_icon=leading_icon)
+            checkbox.setChecked(all(tag in v.tags for v in self._videos))
+            checkbox.toggled.connect(lambda checked, t=tag: self._toggle(t, checked))
+            target_layout.addWidget(checkbox)
+            self._checkboxes[tag] = checkbox
+
+        for title, tags in sections:
+            if not tags:
+                continue
+            if title is None:
+                for tag in tags:
+                    make_checkbox(tag, self._body)
+            else:
+                group = CustomGroupBox(title)
+                group_layout = group.make_layout(QVBoxLayout)
+                for tag in tags:
+                    make_checkbox(tag, group_layout)
+                self._body.addWidget(group)
+        self._body.addStretch(1)
+
+    def _on_search(self, text: str) -> None:
+        self._search = text
+        self._fill_body()
+
+    def _on_sort(self, _index: int) -> None:
+        self._sort = self.sort_combo.currentData() or ""
+        self._fill_body()
+        try:                                   # remembered for next time
+            settings = config_module.load()
+            settings.filter_display.add_menu_sort = self._sort
+            config_module.save(settings)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _toggle_first_match(self) -> None:
+        """Enter in the search box ticks / unticks the first filter shown."""
+        if self._checkboxes:
+            box = next(iter(self._checkboxes.values()))
+            box.setChecked(not box.isChecked())
 
     def _toggle(self, tag: str, checked: bool) -> None:
         for vid in self._video_ids:
@@ -139,6 +223,7 @@ class PreviewFiltersPanel(QWidget):
                 library.add_tag_to_video(vid, tag)
             else:
                 library.remove_tag_from_video(vid, tag)
+        self._videos = [library.get_video(v) for v in self._video_ids]
         self.tags_changed.emit()
 
     def _create_new_filter(self) -> None:

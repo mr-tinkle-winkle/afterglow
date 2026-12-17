@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 57 suites pass (`test_storage_filters`, `test_storage_capture` newest, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 58 suites pass (`test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,52 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Storage Filters: where clips are stored, by filter (newest)
+### Filter icon auto-crop (circle / hexagon / squircle), dividing lines, search + sort in the filters menu (newest)
+Requests: auto-crop filter icons to a circle, hexagon or squircle, with an option to apply it to
+all filters -- and then a background colour per filter, defaulting to the opposite of the icon's
+most common colour; dividing lines on the Filters page so one filter's controls are easy to
+follow; in any menu for adding filters to clips, a search bar and a sort (default: as now; most
+recently used; most common).
+
+**Auto-crop** (`gui/filter_icons.py`, the single entry point `filter_icon(tag, path, size, styles)`,
+used by Library cards, the Library's filter list, the filters panel and the Settings rows):
+- Per filter: Settings > Filters row "Crop: None/Circle/Hexagon/Squircle" (`tags.icon_shape`,
+  `library.set_tag_icon_shape`; unknown values store as none).
+- All filters: Display > "Crop All Filter Icons" (`FilterDisplaySettings.crop_all_icons`); it overrides
+  each filter's own shape (rows show it, disabled) and shows each row's background colour box +
+  "Background..." (`tags.icon_bg`, `library.set_tag_icon_background`; empty = automatic, the box's
+  placeholder shows the automatic colour). Backgrounds are only used with Crop All, as asked.
+- "Auto": transparent margins are trimmed first; an (almost) opaque image (>= 90% opaque after
+  trimming: a photo / screenshot) COVERS the shape, centred; one with real transparency (a logo or
+  glyph) is FITTED inside the shape's inner square with a little room, so nothing is cut off.
+- Automatic background: the most common colour (visible pixels, 4-bit buckets, biggest bucket's
+  average) -> complementary hue with lightness flipped, pushed apart when too close (a mid grey's
+  "opposite" would otherwise be the same grey).
+- Shapes: circle; pointy-top regular hexagon as tall as the square; squircle = superellipse n=4.
+  The Filter Outline is drawn around the cropped shape (its cache key includes the style key).
+- Cached by file, mtime, shape, size, background; the Library's display signature includes
+  `library.tag_icon_styles()` so a shape/background change redraws the cards.
+
+**Dividing lines**: each Settings > Filters row paints a 1 px line (card text colour, ~35% alpha)
+under itself.
+
+**Filters menu search + sort** (`preview_filters_panel` -- the one panel for adding filters to clips:
+card Filters button, right-click "Filters...", the previewer): a search box (focused on open;
+case-insensitive substring; Enter ticks the first filter shown; the list keeps the full list's
+height so the menu doesn't jump while typing) and a sort box: Default (categories as groups, as
+before), Recently Used (`tags.last_used_at`, set when a filter is added to a clip; never-used last),
+Most Common (clips with it; ties -> more recent). The sorted orders are one flat list; the order
+doesn't change while ticking (only on reopen / re-sort). The choice is remembered
+(`FilterDisplaySettings.add_menu_sort`, default ""). `library.tag_usage()` supplies both. (The
+Library's own "filter the grid by" list is a different menu and is unchanged.)
+
+`tests/test_filter_icon_crop.py` (shapes by pixel, cover vs fit, trimmed + centred glyph, automatic
+background, Crop All vs per-filter, the row controls storing to the DB, autosave, row dividers, the
+card's icon cropped, the Library redraw signature); `tests/test_filters_menu_search.py` (usage counts
+and times, layout, focus, search incl. inside categories, no-match text, Enter, both sorts, search
+within a sort, the menu staying open, the sort remembered).
+
+### Storage Filters: where clips are stored, by filter
 Request: "Storage Filters, which lets you change where clips are stored". Built as per-filter
 folders: Settings > Filters > **Storage** lists rules (a filter + a folder), in priority order.
 
