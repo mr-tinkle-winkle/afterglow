@@ -178,17 +178,17 @@ def cmd_library_list(args):
 
 
 def cmd_library_rename(args):
-    v = library.rename_video(args.id, title=args.title, description=args.description)
+    v = library.rename_video(args.id, title=args.title, description=args.description, user_edit=True)
     print(v)
 
 
 def cmd_library_tag(args):
-    library.add_tag_to_video(args.id, args.tag)
+    library.add_tag_to_video(args.id, args.tag, user_edit=True)
     print(f"Tagged #{args.id} with '{args.tag}'")
 
 
 def cmd_library_untag(args):
-    library.remove_tag_from_video(args.id, args.tag)
+    library.remove_tag_from_video(args.id, args.tag, user_edit=True)
     print(f"Removed tag '{args.tag}' from #{args.id}")
 
 

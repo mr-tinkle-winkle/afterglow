@@ -1515,7 +1515,7 @@ class VideoCard(QWidget):
 
     def _bulk_set_favorite(self, target_ids: set[int], favorite: bool) -> None:
         for vid in target_ids:
-            library.set_favorite(vid, favorite)
+            library.set_favorite(vid, favorite, user_edit=True)
         self.tags_changed.emit()  # parent refresh -- title/star + filters-menu-relevant either way
 
     def _bulk_copy_to_clipboard(self, target_ids: set[int]) -> None:
@@ -1675,7 +1675,7 @@ class VideoCard(QWidget):
         new_title = edit.text().strip()
         if not cancel and new_title and new_title != self._video.title:
             try:
-                self._video = library.rename_video(self.video_id, title=new_title)
+                self._video = library.rename_video(self.video_id, title=new_title, user_edit=True)
             except Exception as e:  # noqa: BLE001 -- e.g. a file by that name already exists
                 show_message(self, "Rename Failed", str(e))
 

@@ -441,7 +441,7 @@ class AdvancedEditorPage(QWidget):
             if name != video.title:
                 old = str(video.path)
                 self.ctl.autosave_now()
-                video = library.rename_video(self.current_video_id, title=name)
+                video = library.rename_video(self.current_video_id, title=name, user_edit=True)
                 self._sync_video_path(old, str(video.path))
         elif self.ctl.mode == "import":
             p = self.ctl.project

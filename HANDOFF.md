@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 58 suites pass (`test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 59 suites pass (`test_edit_clears_unedited` newest, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,20 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Filter icon auto-crop (circle / hexagon / squircle), dividing lines, search + sort in the filters menu (newest)
+### Any user edit removes the "unedited" mark (newest)
+Request: any edit on a video (applying a filter, changing the name, etc.) should remove the
+"unedited" mark. `library.add_tag_to_video`, `remove_tag_from_video`, `rename_video` (title or
+description) and `set_favorite` take `user_edit=False`; with `user_edit=True`, and only when
+something actually changed, they set `has_edit = 1` in the same transaction (`_mark_user_edit`).
+Passed by every user-facing call: the filters menu (tick/untick, "+ Add Filter", single clip or a
+selection), card rename, card/bulk favourite, previewer rename and favourite, the Advanced Editor's
+rename, and `cli rename / tag / untag`. Not passed (automatic, the mark stays): Auto Add Filter and
+`--filter` at capture, a Storage Filter folder's filter on scan, an export copying its source's
+filters/favourite (`nle/save.py`). "Mark as Unedited" still clears it by hand. The Library's
+display signature already includes `has_edit`, so the card's highlight goes on the next refresh
+(the DB watcher). `tests/test_edit_clears_unedited.py`.
+
+### Filter icon auto-crop (circle / hexagon / squircle), dividing lines, search + sort in the filters menu
 Requests: auto-crop filter icons to a circle, hexagon or squircle, with an option to apply it to
 all filters -- and then a background colour per filter, defaulting to the opposite of the icon's
 most common colour; dividing lines on the Filters page so one filter's controls are easy to

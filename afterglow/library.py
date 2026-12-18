@@ -381,9 +381,22 @@ def write_library_manifest() -> None:
         logging.getLogger("afterglow").error(f"write_library_manifest: failed to write {MANIFEST_PATH}: {e}")
 
 
-def set_favorite(video_id: int, favorite: bool) -> Video:
+# Any edit the USER makes to a clip -- a filter added or removed, a new name or
+# description, favouriting -- counts as an edit: those functions take
+# user_edit=True from the GUI / CLI and then clear the "unedited" mark
+# (has_edit = 1) in the same transaction. Automatic changes (Auto Add Filter at
+# capture, a Storage Filter folder's filter on scan, an export copying its
+# source's filters) pass nothing and leave the mark alone.
+def _mark_user_edit(conn, video_id: int) -> None:
+    conn.execute("UPDATE videos SET has_edit = 1 WHERE id = ? AND has_edit = 0", (video_id,))
+
+
+def set_favorite(video_id: int, favorite: bool, user_edit: bool = False) -> Video:
     with db.get_conn() as conn:
-        conn.execute("UPDATE videos SET favorite = ? WHERE id = ?", (1 if favorite else 0, video_id))
+        cur = conn.execute("UPDATE videos SET favorite = ? WHERE id = ? AND favorite != ?",
+                           (1 if favorite else 0, video_id, 1 if favorite else 0))
+        if user_edit and cur.rowcount:
+            _mark_user_edit(conn, video_id)
     result = get_video(video_id)
     write_library_manifest()
     return result
@@ -527,7 +540,8 @@ def create_tag(tag_name: str) -> None:
 
 # ---------------------------------------------------------------- edit metadata
 
-def rename_video(video_id: int, title: str | None = None, description: str | None = None) -> Video:
+def rename_video(video_id: int, title: str | None = None, description: str | None = None,
+                 user_edit: bool = False) -> Video:
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
         if row is None:
@@ -569,6 +583,8 @@ def rename_video(video_id: int, title: str | None = None, description: str | Non
             "UPDATE videos SET title = ?, description = ?, path = ?, filename = ? WHERE id = ?",
             (new_title, new_desc, new_path_str, new_filename, video_id),
         )
+        if user_edit and (new_title != row["title"] or new_desc != row["description"]):
+            _mark_user_edit(conn, video_id)
         # Build the return value from THIS SAME connection/transaction,
         # not via get_video() (which opens a separate connection) -- a
         # separate connection can't see this transaction's write until it
@@ -938,7 +954,7 @@ def tags_grouped_by_category() -> tuple[dict[str, list[str]], list[str]]:
     return grouped, uncategorized
 
 
-def add_tag_to_video(video_id: int, tag_name: str) -> None:
+def add_tag_to_video(video_id: int, tag_name: str, user_edit: bool = False) -> None:
     tag_name = tag_name.strip()
     if not tag_name:
         raise LibraryError("Tag name can't be empty.")
@@ -950,6 +966,8 @@ def add_tag_to_video(video_id: int, tag_name: str) -> None:
         changed = cur.rowcount > 0
         if changed:
             conn.execute("UPDATE tags SET last_used_at = ? WHERE id = ?", (time.time(), tag_id))
+            if user_edit:
+                _mark_user_edit(conn, video_id)
     write_library_manifest()
     if changed:
         _notify_metadata(video_id, "tags")
@@ -973,7 +991,7 @@ def _storage_follow(video_id: int) -> None:
     storage.relocate_soon(video_id)
 
 
-def remove_tag_from_video(video_id: int, tag_name: str) -> None:
+def remove_tag_from_video(video_id: int, tag_name: str, user_edit: bool = False) -> None:
     with db.get_conn() as conn:
         cur = conn.execute(
             """DELETE FROM video_tags WHERE video_id = ? AND tag_id =
@@ -981,6 +999,8 @@ def remove_tag_from_video(video_id: int, tag_name: str) -> None:
             (video_id, tag_name),
         )
         changed = cur.rowcount > 0
+        if changed and user_edit:
+            _mark_user_edit(conn, video_id)
     write_library_manifest()
     if changed:
         _notify_metadata(video_id, "tags")

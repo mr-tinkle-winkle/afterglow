@@ -69,6 +69,10 @@ tagging, favoriting, deleting or uploading a clip, or capturing a new one, rebui
 and nothing else -- scroll position and selection stay. Searching, filtering and sorting hide,
 show and re-order the existing cards.
 
+A clip counts as unedited until you change it: trimming, applying or removing a filter, renaming it,
+editing its description or favouriting it all remove the unedited highlight (filters added
+automatically at capture don't). "Mark as Unedited" in the right-click menu brings it back.
+
 Filter icons can be auto-cropped to a circle, hexagon or squircle (Settings > Filters, per filter), or
 all at once with "Crop All Filter Icons", which also gives each filter a background colour inside the
 shape (automatically the opposite of the icon's most common colour). Photos fill the shape; logos with

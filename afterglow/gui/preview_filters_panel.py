@@ -220,9 +220,9 @@ class PreviewFiltersPanel(QWidget):
     def _toggle(self, tag: str, checked: bool) -> None:
         for vid in self._video_ids:
             if checked:
-                library.add_tag_to_video(vid, tag)
+                library.add_tag_to_video(vid, tag, user_edit=True)
             else:
-                library.remove_tag_from_video(vid, tag)
+                library.remove_tag_from_video(vid, tag, user_edit=True)
         self._videos = [library.get_video(v) for v in self._video_ids]
         self.tags_changed.emit()
 
@@ -239,7 +239,7 @@ class PreviewFiltersPanel(QWidget):
         # since adding a filter from a clip's own panel almost always
         # means "this clip needs it").
         for vid in self._video_ids:
-            library.add_tag_to_video(vid, name)
+            library.add_tag_to_video(vid, name, user_edit=True)
         if category_id is not None:
             tag_id = next((tid for tid, tname in library.all_tags_with_ids() if tname == name), None)
             if tag_id is not None:

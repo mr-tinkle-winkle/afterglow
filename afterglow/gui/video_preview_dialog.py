@@ -848,7 +848,7 @@ class VideoPreviewContent(QWidget):
             self._filters_panel.set_video(video.id)
 
     def _toggle_favorite(self) -> None:
-        self._video = library.set_favorite(self._video.id, not self._video.favorite)
+        self._video = library.set_favorite(self._video.id, not self._video.favorite, user_edit=True)
         self._refresh_header()
 
     def _toggle_filters_panel(self) -> None:
@@ -1437,7 +1437,7 @@ class VideoPreviewContent(QWidget):
             return
         new_title = self._title_edit.text().strip()
         if new_title and new_title != self._video.title:
-            self._video = library.rename_video(self._video.id, title=new_title)
+            self._video = library.rename_video(self._video.id, title=new_title, user_edit=True)
 
         header_layout = self._title_edit.parentWidget().layout()
         index = header_layout.indexOf(self._title_edit)
