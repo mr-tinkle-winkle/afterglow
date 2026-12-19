@@ -24,7 +24,7 @@ Settings > General > Theme opens a picker with a live preview of each: Synthwave
 Comic Book, Blueprint, Scrapbook, Sumi Ink, Aero, Grimoire, Brutalist, Observatory, Newspaper,
 Platinum 98, Channel, Fjord, Mocha, Linen (or the classic afterglow look). Each brings its own colours,
 fonts, icons, words, card frames, background and animations; Scrapbook, Aero, Comic Book and Newspaper
-also have a Dark mode, and Newspaper a paper texture (Paper Texture). **Toned Down Text** keeps a
+also have a Dark mode, and Newspaper a paper texture (Paper Texture) with each clip on its own sheet. **Toned Down Text** keeps a
 theme's look but uses plain words ("Search", "Editor"). Pick one and press **Restart to Apply**. **Theme Animations** turns the moving parts off; they also
 pause by themselves whenever afterglow isn't the focused window (no cost while you're in a game).
 
@@ -113,7 +113,16 @@ File and folder pickers (clips folder, sounds, filter icons, imports, exports) a
 file dialog, through the XDG desktop portal on Linux (set `AFTERGLOW_NATIVE_DIALOGS=0` to keep
 Qt's default platform theme instead).
 
+## Edit Backups
+Every edited clip keeps its original in Edit Backups so "Undo Edits" can bring it back. Settings >
+Advanced > **Clear Edit Backups** deletes them to free space (the edits stay); tick filters whose clips
+should keep theirs. The dialog shows how much space it frees.
+
 ## Speed
+Clicking a page shows it at once, with a loading spinner until it's ready. With **Preload Pages**
+(Settings > Advanced > Performance, on by default) afterglow builds Settings, the Editor and Friends in
+the background while it sits idle, so they open instantly.
+
 Benchmarks (`tools/bench_startup.py`, `tools/bench_capture.py`, `tools/bench_export.py`) and their
 before/after numbers are in HANDOFF.md. In short: the Library's thumbnails load in the background
 from small files and the Settings / Editor pages are built on first use; a capture's remaining
@@ -178,6 +187,9 @@ your friends; click one to see their edited clips with their filters. Click a cl
 their input overlay); right-click for Copy, Open Location and Save to My Library. Right-click one of
 their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
 Settings > Stats shows each friend's clips.
+
+Clips with the **Exclude from Friends** filter are never shared. Turn on "Exclude New Clips by Default"
+to give every new clip that filter, then remove it from the clips you want to share.
 
 With "Backup in Shared Folder" on, your settings, library and filter icons are also kept in the shared
 folder's `backup` folder; on a new computer, Settings > Advanced > **Restore from Friends Backup**

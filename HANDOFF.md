@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 67 suites pass (`test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 69 suites pass (`test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,34 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Friends, chosen thumbnails, Edit Sidebar Buttons, one merged Library, Copy fix (newest)
+### Exclude from Friends, Clear Edit Backups, Newspaper paper, instant / preloaded pages (newest)
+- **Exclude from Friends** (`friends.EXCLUDE_TAG`): a filter that keeps a clip out of your Friends
+  folder (`publish` skips it; the filter itself isn't handed to friends). It exists whenever a Friends
+  folder is set (`ensure_exclude_filter`, at start / settings save / publish). Adding or removing it
+  isn't an edit (`library._EXCLUDE_TAG_LC`: Unedited stays). Settings > Friends **Exclude New Clips by
+  Default** (`friends.exclude_by_default`, off): `library.add_video` gives every new row the filter
+  (captures and files found by a scan alike).
+- **Clear Edit Backups** (Settings > Advanced > Edit Backups; `gui/clear_backups.py`,
+  `library.edit_backups_summary` / `clear_edit_backups`): deletes edited clips' pre-edit copies (and
+  overlay copy + Editor project, via `clear_edit_backup`), edits stay. A dialog lists every filter:
+  ticked ones keep their clips' backups (remembered in `clear_backups_keep_filters`); the summary
+  shows count and space freed / kept.
+- **Newspaper**: the paper texture was barely visible and the stories were see-through on it (no
+  card stood out). Now `paint_paper_grain` (grain + a large mottle tile, stronger) on the page, and each
+  story is its own lighter sheet (`card_bg` `#fbf8f0` / dark `#221f1b`, page `#ebe4d2` / `#121110`)
+  with the grain, a hairline edge, a rule on top and a soft shadow (`shadow`, offset 4). Only the info
+  box is see-through with the texture on (`theme_fx.info_fill`), so the sheet's grain runs under it.
+- **Pages open at once** (`gui/loading_page.py`): the stack slots of unbuilt pages hold a `LoadingPage`
+  (spinner + "Loading Settings…"). A click switches to it immediately (~3 ms); the page is built on the
+  next turn of the event loop after the stand-in's first frame (`first_painted`) and swapped in.
+  Measured builds: Settings ~300 ms, Editor ~100-200 ms, Friends ~5 ms.
+- **Preload Pages** (Settings > Advanced > Performance, `preload_pages`, on): from 3 s after start,
+  a 1 s timer builds one pending page per tick (Settings, Editor, then Friends when there are friends)
+  when idle: pointer unmoved since the last tick (or the window inactive), no previewer open, the
+  Library not refreshing. Off: pages are built on first use as before.
+- Tests: `test_clear_backups`, `test_page_loading`; `test_friends` and `test_new_themes` extended.
+
+### Friends, chosen thumbnails, Edit Sidebar Buttons, one merged Library, Copy fix
 - **Friends** (`afterglow/friends.py`, `gui/friends_page.py`, `gui/friends_settings.py`; Settings >
   Friends). A folder shared between friends by Syncthing (or any folder sync). afterglow writes only
   `<shared>/<my_id>/` (`my_id` = name slug + 5 random characters, made once, `friends.my_id`) and
@@ -112,7 +139,8 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
 - Tests: `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`,
   `test_storage_edited`; `test_copy_menu` and `test_stats_page` extended.
   `test_bug_sweep`'s plugged/unplugged-keyboard checks can fail when the whole suite runs back to
-  back on a loaded 2-core machine (timing); they pass run on their own.
+  back on a loaded 2-core machine (timing); they pass run on their own. Same for one
+  `test_youtube_queue` check (the red circle's upload_done event).
 
 ### Themes round 2, Toned Down Text, the theme picker
 Concepts: a design canvas of 13 mockups (Newspaper light/dark, Old Macintosh, Platinum 98, Pocket,
