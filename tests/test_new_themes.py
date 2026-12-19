@@ -95,10 +95,17 @@ flat = theme_fx._static_layer(tp.active(), QSize(300, 200)).toImage()
 distinct = lambda im: len({im.pixel(x, y) for x in range(0, 300, 7) for y in range(0, 200, 7)})
 check("paper texture: a grained page", distinct(tex) > 40, str(distinct(tex)))
 check("paper texture off: flat", distinct(flat) <= 2, str(distinct(flat)))
-check("with the texture, cards don't cover the paper", (s.appearance.__setattr__("theme_texture", True), config.save(s),
-                                                         theme_fx.card_fill(QColor("#f3eee2")).alpha())[2] == 0)
+_np = tp.active()
+check("stories are their own sheet, lighter than the page (they stand out)",
+      theme_fx.card_fill(QColor(_np.card_bg)).alpha() == 255
+      and QColor(_np.card_bg).lightness() > QColor(_np.library_bg).lightness() + 10 and bool(_np.shadow))
+s.appearance.__setattr__("theme_texture", True); config.save(s)
+check("with the texture, the info box lets the sheet's grain through", theme_fx.info_fill(QColor("#f3eee2")).alpha() == 0)
+_img = QImage(200, 200, QImage.Format_ARGB32); _img.fill(QColor(_np.card_bg))
+_gp = QPainter(_img); theme_fx.paint_paper_grain(_gp, QRectF(0, 0, 200, 200), False); _gp.end()
+check("...and the sheet has grain", len({_img.pixel(x, y) for x in range(0, 200, 5) for y in range(0, 200, 5)}) > 40)
 s.appearance.theme_texture = False; config.save(s)
-check("...without it, they're the page colour", theme_fx.card_fill(QColor("#f3eee2")).alpha() == 255)
+check("...without it, the info box is the theme's colour", theme_fx.info_fill(QColor("#f3eee2")).alpha() == 255)
 
 # halftone thumbnails
 from afterglow.gui import video_card

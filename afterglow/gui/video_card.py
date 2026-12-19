@@ -202,7 +202,7 @@ class _InfoBox(QWidget):
             painter.setRenderHint(QPainter.Antialiasing)
             if self._appearance.rounded_corners_enabled:
                 painter.setClipPath(rounded_rect_path(QRectF(self.rect()), self._appearance.rounded_corner_radius))
-            painter.fillRect(self.rect(), theme_fx.card_fill(self._theme.accent()))
+            painter.fillRect(self.rect(), theme_fx.info_fill(self._theme.accent()))
             painter.end()
             self._bg_cache = pixmap
         painter = QPainter(self)

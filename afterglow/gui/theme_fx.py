@@ -84,19 +84,49 @@ def _grain_tile(seed: int = 3, n: int = 192) -> QPixmap:
     return pm
 
 
-def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
-    """Newsprint: grain, a few fibres, a slight age at the edges and the fold."""
-    g.fillRect(QRectF(0, 0, w, h), C(base))
+_mottle_tiles: dict = {}
+
+
+def _mottle_tile(seed: int = 5, n: int = 640) -> QPixmap:
+    """Large soft blotches (a tiny random image blown up): uneven pulp, the
+    cloudiness real newsprint has."""
+    pm = _mottle_tiles.get((seed, n))
+    if pm is not None:
+        return pm
+    from PySide6.QtGui import QImage
+    rnd = random.Random(seed)
+    k = 10
+    data = bytes(rnd.randint(70, 186) for _ in range(k * k))
+    img = QImage(data, k, k, k, QImage.Format_Grayscale8).copy()
+    # tile-safe: wrap the edge cells before scaling
+    big = img.scaled(n, n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    pm = QPixmap.fromImage(big)
+    _mottle_tiles[(seed, n)] = pm
+    return pm
+
+
+def paint_paper_grain(g: QPainter, rect: QRectF, dark: bool, strength: float = 1.0) -> None:
+    """The paper's grain + mottle over `rect` (the backdrop and each story's sheet)."""
     g.save()
+    g.setClipRect(rect)
     g.setCompositionMode(QPainter.CompositionMode_Overlay)
-    g.setOpacity(0.22 if not dark else 0.30)
-    g.drawTiledPixmap(QRectF(0, 0, w, h), _grain_tile())
-    g.setOpacity(0.12)
-    g.drawTiledPixmap(QRectF(0, 0, w, h), _grain_tile(9, 61))
+    g.setOpacity(min(1.0, (0.42 if not dark else 0.55) * strength))
+    g.drawTiledPixmap(rect, _grain_tile())
+    g.setOpacity(min(1.0, 0.28 * strength))
+    g.drawTiledPixmap(rect, _grain_tile(9, 61))
+    g.setCompositionMode(QPainter.CompositionMode_Multiply if not dark else QPainter.CompositionMode_Overlay)
+    g.setOpacity(min(1.0, (0.16 if not dark else 0.30) * strength))
+    g.drawTiledPixmap(rect, _mottle_tile(), QPointF(rect.left() * 0.37, rect.top() * 0.53))
     g.restore()
+
+
+def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
+    """Newsprint: grain, mottle, fibres, age at the edges and the fold."""
+    g.fillRect(QRectF(0, 0, w, h), C(base))
+    paint_paper_grain(g, QRectF(0, 0, w, h), dark)
     rnd = random.Random(21)
-    fib = C("#000000", 12) if not dark else C("#ffffff", 9)
-    for _ in range(int(w * h / 5000)):
+    fib = C("#000000", 26) if not dark else C("#ffffff", 16)
+    for _ in range(int(w * h / 2600)):
         x, y = rnd.uniform(0, w), rnd.uniform(0, h)
         ln, ang = rnd.uniform(4, 14), rnd.uniform(0, math.pi)
         g.setPen(QPen(fib, 0.7))
@@ -104,7 +134,7 @@ def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
     # yellowed edges
     rg = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.75)
     rg.setColorAt(0.55, C("#000000", 0))
-    rg.setColorAt(1, C("#7a5a1a", 34) if not dark else C("#000000", 70))
+    rg.setColorAt(1, C("#7a5a1a", 60) if not dark else C("#000000", 90))
     g.fillRect(QRectF(0, 0, w, h), rg)
     # the horizontal fold
     fy = h * 0.5
@@ -530,9 +560,15 @@ class BackdropDriver(QObject):
 # card frame (painted into VideoCard's cached background)
 # ==========================================================================
 def card_fill(color: QColor) -> QColor:
-    """A card's own fill: see-through on a textured page (Newspaper with its
-    paper texture on), so the stories sit ON the paper instead of on flat
-    panels."""
+    """A card's own fill. (Newspaper's stories used to be see-through on the
+    paper and didn't stand out from the page: they're their own lighter sheet
+    now -- card_bg -- with the paper's grain on it, paint_card_frame.)"""
+    return color
+
+
+def info_fill(color: QColor) -> QColor:
+    """The info box under a thumbnail: see-through on Newspaper's paper (the
+    story's sheet, grain and all, shows through), else the theme's colour."""
     p = tp.active()
     if p is not None and p.texture and texture_on(p):
         c = QColor(color)
@@ -616,9 +652,16 @@ def paint_card_frame(painter: QPainter, rect, radius: float, favorite: bool, vid
         painter.drawLine(v.bottomLeft(), v.bottomRight())
         painter.drawLine(v.topRight(), v.bottomRight())
     elif d == "column":
-        # a column rule down the right of each story, a hairline across its foot
-        painter.setPen(QPen(C(p.text, 150), 1))
-        painter.drawLine(QPointF(body.right() - 0.5, body.top() + 4), QPointF(body.right() - 0.5, body.bottom() - 4))
+        # each story is a clipping: its own (lighter) sheet, with the paper's
+        # grain when the texture is on, a hairline edge and a thick rule on top
+        dark = C(p.library_bg).lightness() < 128
+        if texture_on(p):
+            paint_paper_grain(painter, body, dark, strength=0.8)
+        painter.setPen(QPen(C(p.text, 70), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(body.adjusted(0.5, 0.5, -0.5, -0.5))
+        painter.setPen(QPen(C(p.text, 200), 2))
+        painter.drawLine(QPointF(body.left() + 10, body.top() + 6), QPointF(body.right() - 10, body.top() + 6))
         if favorite:
             painter.setPen(QPen(C(p.highlight), 3))
             painter.drawLine(QPointF(body.left() + 6, body.top() + 1.5), QPointF(body.right() - 8, body.top() + 1.5))
