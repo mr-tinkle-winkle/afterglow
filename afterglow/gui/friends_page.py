@@ -1,0 +1,695 @@
+"""
+The Friends page (sidebar: under Library, shown once a friend's folder is in
+the shared Friends folder -- afterglow/friends.py has the folder layout).
+
+  list      every friend: picture (a gif animates), name, description, clip count
+  library   one friend's edited clips, read-only: their filters to filter by
+            (right-click one: Download Filter), search, and per clip Play
+            (with their input overlay), Copy, Open Location, Save to My Library
+
+Also here: FriendsSync, which keeps YOUR folder published (friends.publish on
+a worker thread) -- at start, after library changes, after settings changes.
+"""
+from __future__ import annotations
+
+import shutil
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal, QSize, QTimer, QObject, QRectF, QPoint
+from PySide6.QtGui import QPainter, QPainterPath, QPixmap, QMovie, QColor, QImage, QFont, QPalette
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedWidget, QScrollArea, QGridLayout,
+    QAbstractButton, QMenu, QDialog, QSlider, QSizePolicy,
+)
+
+from .. import config as config_module, friends as friends_mod, library
+from .custom_button import CustomButton
+from .custom_line_edit import CustomLineEdit
+from .custom_message_dialog import show_message
+from .theme import Theme, contrast_text
+from . import theme_presets, thumb_loader
+
+THUMB = QSize(320, 180)
+
+
+def _fmt_len(sec) -> str:
+    try:
+        s = int(round(float(sec)))
+    except (TypeError, ValueError):
+        return ""
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _text_color(widget: QWidget, on_card: bool, dim: bool = False) -> None:
+    """Readable text: the card text colour on a card, else contrasting the page."""
+    a = config_module.load_readonly().appearance
+    c = QColor(a.card_text_color) if on_card else contrast_text(Theme(a).app_background())
+    if dim:
+        c.setAlpha(175)
+    pal = widget.palette()
+    for g in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+        pal.setColor(g, QPalette.WindowText, c)
+    widget.setPalette(pal)
+
+
+# ---------------------------------------------------------------- avatar
+
+class Avatar(QWidget):
+    """A round picture; a gif (or any animated image) plays."""
+
+    def __init__(self, path: "Path | None", size: int, name: str = "", parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self._name = name
+        self._movie = None
+        self._pix = None
+        self.set_path(path)
+
+    def set_path(self, path) -> None:
+        if self._movie is not None:
+            self._movie.stop()
+            self._movie.deleteLater()
+            self._movie = None
+        self._pix = None
+        if path and Path(path).is_file():
+            movie = QMovie(str(path))
+            if movie.isValid() and movie.frameCount() > 1:
+                self._movie = movie
+                movie.setCacheMode(QMovie.CacheAll)
+                movie.frameChanged.connect(lambda _i: self.update())
+                movie.start()
+            else:
+                img = QImage(str(path))
+                if not img.isNull():
+                    self._pix = QPixmap.fromImage(img)
+        self.update()
+
+    def hideEvent(self, e) -> None:
+        if self._movie is not None:
+            self._movie.setPaused(True)
+        super().hideEvent(e)
+
+    def showEvent(self, e) -> None:
+        if self._movie is not None:
+            self._movie.setPaused(False)
+        super().showEvent(e)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        clip = QPainterPath()
+        clip.addEllipse(r)
+        p.setClipPath(clip)
+        pix = self._movie.currentPixmap() if self._movie is not None else self._pix
+        if pix is not None and not pix.isNull():
+            scaled = pix.scaled(self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            p.drawPixmap((self.width() - scaled.width()) // 2, (self.height() - scaled.height()) // 2, scaled)
+        else:
+            bg = Theme(config_module.load_readonly().appearance).accent()
+            p.fillRect(self.rect(), bg)
+            p.setPen(contrast_text(bg))
+            f = p.font()
+            f.setPixelSize(max(8, self.height() // 2))
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter, (self._name[:1] or "?").upper())
+        p.setClipping(False)
+        p.setPen(QColor(0, 0, 0, 90))
+        p.drawEllipse(r)
+
+
+# ---------------------------------------------------------------- the list of friends
+
+class FriendRow(QAbstractButton):
+    def __init__(self, friend, parent=None):
+        super().__init__(parent)
+        self.friend = friend
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(96)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(14)
+        self.avatar = Avatar(friend.avatar, 72, friend.name)
+        lay.addWidget(self.avatar)
+        text = QVBoxLayout()
+        self.name_label = QLabel(friend.name)
+        f = self.name_label.font()
+        f.setPointSizeF(f.pointSizeF() * 1.35)
+        f.setBold(True)
+        self.name_label.setFont(f)
+        self.desc_label = QLabel(friend.description)
+        self.desc_label.setWordWrap(True)
+        n = len(friend.clips)
+        self.count_label = QLabel(f"{n} edited clip{'s' if n != 1 else ''}")
+        for w in (self.name_label, self.desc_label, self.count_label):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            _text_color(w, True, dim=w is not self.name_label)
+            text.addWidget(w)
+        lay.addLayout(text, stretch=1)
+
+    def paintEvent(self, _e) -> None:
+        theme = Theme(config_module.load_readonly().appearance)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        bg = theme.card_background()
+        if self.underMouse():
+            bg = bg.lighter(115)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
+        p.fillPath(path, bg)
+
+    def enterEvent(self, e) -> None:
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:
+        self.update()
+        super().leaveEvent(e)
+
+
+# ---------------------------------------------------------------- a friend's clip
+
+class FriendClipCard(QWidget):
+    play_requested = Signal(object)
+
+    def __init__(self, friend, clip, page: "FriendLibraryView", parent=None):
+        super().__init__(parent)
+        self.friend, self.clip, self._page = friend, clip, page
+        self.setFixedWidth(THUMB.width() + 16)
+        self.setCursor(Qt.PointingHandCursor)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        self.thumb = QLabel()
+        self.thumb.setFixedSize(THUMB)
+        self.thumb.setAlignment(Qt.AlignCenter)
+        self.thumb.setText("…")
+        lay.addWidget(self.thumb)
+        self.title = QLabel(clip.title)
+        self.title.setWordWrap(True)
+        f = self.title.font()
+        f.setBold(True)
+        self.title.setFont(f)
+        lay.addWidget(self.title)
+        bits = [b for b in (_fmt_len(clip.duration), ", ".join(clip.tags)) if b]
+        self.meta = QLabel("   ".join(bits))
+        self.meta.setWordWrap(True)
+        lay.addWidget(self.meta)
+        _text_color(self.title, True)
+        _text_color(self.meta, True, dim=True)
+        _text_color(self.thumb, True, dim=True)
+        if clip.thumb is not None and clip.thumb.exists():
+            key = ("friend", str(clip.thumb), clip.thumb.stat().st_mtime_ns)
+            thumb_loader.loader().request(key, None, None, clip.thumb, THUMB, self._on_thumb)
+        else:
+            self.thumb.setText("No preview")
+
+    def _on_thumb(self, _key, image) -> None:
+        try:
+            if image is None:
+                self.thumb.setText("No preview")
+                return
+            pix = QPixmap.fromImage(image)
+            out = QPixmap(THUMB)
+            out.fill(Qt.transparent)
+            p = QPainter(out)
+            p.setRenderHint(QPainter.Antialiasing)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0, 0, THUMB.width(), THUMB.height()), 10, 10)
+            p.setClipPath(path)
+            p.drawPixmap(0, 0, pix)
+            p.end()
+            self.thumb.setPixmap(out)
+        except RuntimeError:
+            pass        # the card was closed meanwhile
+
+    def paintEvent(self, _e) -> None:
+        theme = Theme(config_module.load_readonly().appearance)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
+        p.fillPath(path, theme.card_background())
+
+    def mouseReleaseEvent(self, e) -> None:
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.play_requested.emit(self.clip)
+        super().mouseReleaseEvent(e)
+
+    def contextMenuEvent(self, e) -> None:
+        menu = QMenu(self)
+        play = menu.addAction("Play")
+        copy = menu.addAction("Copy")
+        loc = menu.addAction("Open Location")
+        save = menu.addAction("Save to My Library")
+        yt = menu.addAction("Copy YouTube Link") if self.clip.youtube else None
+        chosen = menu.exec(e.globalPos())
+        if chosen is None:
+            return
+        if chosen == play:
+            self.play_requested.emit(self.clip)
+        elif chosen == copy:
+            from .copy_actions import set_clipboard_files
+            set_clipboard_files([self.clip.path])
+        elif chosen == loc:
+            from .open_location import show_in_file_manager
+            show_in_file_manager([str(self.clip.path)])
+        elif chosen == save:
+            self._page.save_to_library(self.clip)
+        elif yt is not None and chosen == yt:
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(self.clip.youtube)
+
+
+# ---------------------------------------------------------------- the filters menu (right-click: Download)
+
+class _FiltersMenu(QMenu):
+    download_requested = Signal(str)
+
+    def contextMenuEvent(self, e) -> None:
+        action = self.actionAt(e.pos())
+        name = action.data() if action is not None else None
+        if not name:
+            return
+        sub = QMenu(self)
+        dl = sub.addAction("Download Filter")
+        have = {n.lower() for n in library.all_known_tags()}
+        if name.lower() in have:
+            dl.setText("Download Filter (you have one by this name: fills in what yours lacks)")
+        if sub.exec(e.globalPos()) == dl:
+            self.download_requested.emit(name)
+
+
+def _filter_icon(info: dict) -> "QPixmap | None":
+    p = info.get("icon_path") or ""
+    if not p:
+        return None
+    img = QImage(p)
+    if img.isNull():
+        return None
+    return QPixmap.fromImage(img.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+
+# ---------------------------------------------------------------- one friend's library
+
+class FriendLibraryView(QWidget):
+    back_requested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.friend = None
+        self._active: set = set()
+        self._cards: list = []
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 12, 12, 12)
+        head = QHBoxLayout()
+        self.back_btn = CustomButton("◀  Friends")
+        self.back_btn.clicked.connect(self.back_requested.emit)
+        head.addWidget(self.back_btn)
+        head.addSpacing(12)
+        self.avatar = Avatar(None, 56)
+        head.addWidget(self.avatar)
+        names = QVBoxLayout()
+        self.name_label = QLabel("")
+        f = self.name_label.font()
+        f.setPointSizeF(f.pointSizeF() * 1.5)
+        f.setBold(True)
+        self.name_label.setFont(f)
+        self.desc_label = QLabel("")
+        self.desc_label.setWordWrap(True)
+        names.addWidget(self.name_label)
+        names.addWidget(self.desc_label)
+        _text_color(self.name_label, False)
+        _text_color(self.desc_label, False, dim=True)
+        head.addLayout(names, stretch=1)
+        self.search_edit = CustomLineEdit()
+        self.search_edit.setPlaceholderText(theme_presets.word("search_placeholder", "Search"))
+        self.search_edit.setMaximumWidth(260)
+        self.search_edit.textChanged.connect(lambda _t: self._apply())
+        head.addWidget(self.search_edit)
+        self.filters_btn = CustomButton("Filters")
+        self.filters_btn.setToolTip("Their filters. Right-click one: Download Filter")
+        self.filters_btn.clicked.connect(self._open_filters_menu)
+        head.addWidget(self.filters_btn)
+        outer.addLayout(head)
+        self.status = QLabel("")
+        outer.addWidget(self.status)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QScrollArea.NoFrame)
+        self.grid_host = QWidget()
+        self.grid = QGridLayout(self.grid_host)
+        self.grid.setSpacing(14)
+        self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.scroll.setWidget(self.grid_host)
+        outer.addWidget(self.scroll, stretch=1)
+        self.empty = QLabel("No edited clips shared yet.")
+        self.empty.setAlignment(Qt.AlignCenter)
+        _text_color(self.empty, False, dim=True)
+        _text_color(self.status, False)
+        outer.addWidget(self.empty)
+        self._columns = 0
+
+    def show_friend(self, friend) -> None:
+        self.friend = friend
+        self._active = {t for t in self._active if t in friend.filters}
+        self.name_label.setText(friend.name)
+        self.desc_label.setText(friend.description)
+        self.desc_label.setVisible(bool(friend.description))
+        self.avatar.set_path(friend.avatar)
+        self.avatar._name = friend.name
+        for c in self._cards:
+            c.deleteLater()
+        self._cards = []
+        for clip in sorted(friend.clips, key=lambda c: c.created_at, reverse=True):
+            card = FriendClipCard(friend, clip, self)
+            card.play_requested.connect(self.play)
+            self._cards.append(card)
+        self._apply()
+
+    def _visible_cards(self) -> list:
+        q = self.search_edit.text().strip().lower()
+        out = []
+        for c in self._cards:
+            if self._active and not self._active.issubset(set(c.clip.tags)):
+                continue
+            if q and q not in c.clip.title.lower() and q not in c.clip.description.lower():
+                continue
+            out.append(c)
+        return out
+
+    def _apply(self) -> None:
+        while self.grid.count():
+            self.grid.takeAt(0)
+        shown = self._visible_cards()
+        for c in self._cards:
+            c.setVisible(c in shown)
+        cols = max(1, (self.scroll.viewport().width() - 10) // (THUMB.width() + 30))
+        self._columns = cols
+        for i, c in enumerate(shown):
+            self.grid.addWidget(c, i // cols, i % cols)
+        self.empty.setVisible(not shown)
+        self.empty.setText("No edited clips shared yet." if not self._cards else "No clips match.")
+        n = len(self._active)
+        self.filters_btn.setText(f"Filters ({n})" if n else "Filters")
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        QTimer.singleShot(0, self._apply)          # the grid's real width is known now
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        cols = max(1, (self.scroll.viewport().width() - 10) // (THUMB.width() + 30))
+        if cols != self._columns:
+            self._apply()
+
+    def _open_filters_menu(self) -> None:
+        if self.friend is None:
+            return
+        menu = _FiltersMenu(self)
+        menu.setToolTipsVisible(True)
+        if not self.friend.filters:
+            a = menu.addAction("No filters")
+            a.setEnabled(False)
+        by_cat: dict = {}
+        for name, info in sorted(self.friend.filters.items(), key=lambda kv: kv[0].lower()):
+            by_cat.setdefault(info.get("category") or "", []).append((name, info))
+        for cat in sorted(by_cat, key=lambda c: (c != "", c.lower())):
+            if cat:
+                menu.addSection(cat)
+            for name, info in by_cat[cat]:
+                used = sum(1 for c in self.friend.clips if name in c.tags)
+                a = menu.addAction(f"{name}  ({used})")
+                a.setData(name)
+                a.setCheckable(True)
+                a.setChecked(name in self._active)
+                a.setToolTip("Right-click: Download Filter")
+                pm = _filter_icon(info)
+                if pm is not None:
+                    a.setIcon(pm)
+        if self._active:
+            menu.addSeparator()
+            clear = menu.addAction("Clear")
+            clear.setData("")
+        menu.download_requested.connect(self.download_filter)
+        chosen = menu.exec(self.filters_btn.mapToGlobal(QPoint(0, self.filters_btn.height())))
+        if chosen is None:
+            return
+        name = chosen.data()
+        if name == "":
+            self._active.clear()
+        elif name:
+            self._active.symmetric_difference_update({name})
+        self._apply()
+
+    def download_filter(self, name: str) -> None:
+        try:
+            friends_mod.download_filter(self.friend, name)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Download Filter", str(e))
+            return
+        self.status.setText(f"Downloaded “{name}” into your filters.")
+        QTimer.singleShot(4000, lambda: self.status.setText(""))
+
+    def save_to_library(self, clip) -> None:
+        """A copy of their clip (and its overlay) in your clips folder, with their
+        filters (downloaded) applied."""
+        from .. import overlay_support
+        clips_dir = config_module.load_readonly().clips_path()
+        stem = library._sanitize_filename_stem(clip.title)
+        dst = library._unique_path(clips_dir, stem, clip.path.suffix)
+        try:
+            shutil.copy2(clip.path, dst)
+            if clip.overlay_dir is not None and clip.overlay_dir.is_dir():
+                shutil.copytree(clip.overlay_dir, overlay_support.sidecar_dir(dst), dirs_exist_ok=True)
+            library.scan_and_ingest_new_videos()
+            v = next((x for x in library.list_videos() if Path(x.path) == dst), None)
+            if v is not None:
+                for t in clip.tags:
+                    if t in self.friend.filters:
+                        friends_mod.download_filter(self.friend, t)
+                    library.add_tag_to_video(v.id, t)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Save to My Library", str(e))
+            return
+        self.status.setText(f"Saved “{clip.title}” to your Library.")
+        QTimer.singleShot(4000, lambda: self.status.setText(""))
+
+    def play(self, clip) -> None:
+        dlg = FriendClipPlayer(clip, self)
+        dlg.exec()
+
+
+# ---------------------------------------------------------------- player
+
+class FriendClipPlayer(QDialog):
+    """Plays a friend's clip (with their input overlay, toggleable)."""
+
+    def __init__(self, clip, parent=None):
+        super().__init__(parent)
+        from .. import overlay_support
+        from .mpv_widget import MpvVideoWidget
+        from .video_preview_dialog import _video_size_of
+        self.setWindowTitle(clip.title)
+        self.resize(1100, 700)
+        lay = QVBoxLayout(self)
+        self.video = MpvVideoWidget()
+        lay.addWidget(self.video, stretch=1)
+        row = QHBoxLayout()
+        self.play_btn = CustomButton("Pause")
+        self.play_btn.clicked.connect(self._toggle)
+        row.addWidget(self.play_btn)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, max(1, int((clip.duration or 1) * 100)))
+        self.slider.sliderMoved.connect(lambda v: self.video.seek(v / 100))
+        row.addWidget(self.slider, stretch=1)
+        self.video.position_changed.connect(
+            lambda t: (not self.slider.isSliderDown()) and self.slider.setValue(int(t * 100)))
+        self._sidecar = overlay_support.load_sidecar(clip.path) if clip.overlay_dir is not None else None
+        self._overlay_on = bool(config_module.load_readonly().preview_input_overlay)
+        self.overlay_btn = None
+        if self._sidecar is not None:
+            self._size = _video_size_of(clip.path)
+            self.overlay_btn = CustomButton("Input Overlay")
+            self.overlay_btn.setCheckable(True)
+            self.overlay_btn.setChecked(self._overlay_on)
+            self.overlay_btn.toggled.connect(self._set_overlay)
+            row.addWidget(self.overlay_btn)
+        lay.addLayout(row)
+        files, graph = ([], "")
+        if self._sidecar is not None:
+            files, graph = overlay_support.preview_graph(self._sidecar, *self._size, self._overlay_on)
+        self.video.load(str(clip.path), files, graph)
+        self.video.play()
+
+    def _toggle(self) -> None:
+        if self.video.is_paused:
+            self.video.play()
+            self.play_btn.setText("Pause")
+        else:
+            self.video.pause()
+            self.play_btn.setText("Play")
+
+    def _set_overlay(self, on: bool) -> None:
+        from .. import overlay_support
+        self._overlay_on = on
+        self.video.set_overlay_graph(overlay_support.preview_graph(self._sidecar, *self._size, on)[1])
+
+    def done(self, r) -> None:
+        try:
+            self.video.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+        super().done(r)
+
+
+# ---------------------------------------------------------------- the page
+
+class FriendsPage(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.stack = QStackedWidget()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.stack)
+
+        self.list_page = QWidget()
+        lp = QVBoxLayout(self.list_page)
+        lp.setContentsMargins(16, 16, 16, 16)
+        title = QLabel(theme_presets.word("nav_friends", "Friends"))
+        f = title.font()
+        f.setPointSizeF(f.pointSizeF() * 1.8)
+        f.setBold(True)
+        title.setFont(f)
+        _text_color(title, False)
+        lp.addWidget(title)
+        self.list_scroll = QScrollArea()
+        self.list_scroll.setWidgetResizable(True)
+        self.list_scroll.setFrameShape(QScrollArea.NoFrame)
+        self.list_host = QWidget()
+        self.list_layout = QVBoxLayout(self.list_host)
+        self.list_layout.setSpacing(10)
+        self.list_layout.addStretch(1)
+        self.list_scroll.setWidget(self.list_host)
+        lp.addWidget(self.list_scroll, stretch=1)
+        self.stack.addWidget(self.list_page)
+
+        self.library_view = FriendLibraryView()
+        self.library_view.back_requested.connect(lambda: self.stack.setCurrentWidget(self.list_page))
+        self.stack.addWidget(self.library_view)
+        self.rows: list = []
+        self.friends: list = []
+        self._signature = None
+
+    def refresh(self) -> None:
+        friends = friends_mod.list_friends()
+        sig = tuple((f.id, f.updated, f.name, f.description, str(f.avatar), len(f.clips)) for f in friends)
+        if sig == self._signature:
+            return
+        self._signature = sig
+        self.friends = friends
+        for r in self.rows:
+            r.deleteLater()
+        self.rows = []
+        for f in friends:
+            row = FriendRow(f)
+            row.clicked.connect(lambda _c=False, fr=f: self.open_friend(fr))
+            self.list_layout.insertWidget(self.list_layout.count() - 1, row)
+            self.rows.append(row)
+        # the open friend's library follows their latest
+        cur = self.library_view.friend
+        if cur is not None:
+            again = next((f for f in friends if f.id == cur.id), None)
+            if again is None:
+                self.stack.setCurrentWidget(self.list_page)
+                self.library_view.friend = None
+            else:
+                self.library_view.show_friend(again)
+
+    def open_friend(self, friend) -> None:
+        self.library_view.show_friend(friend)
+        self.stack.setCurrentWidget(self.library_view)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.refresh()
+
+
+# ---------------------------------------------------------------- publishing your folder
+
+class FriendsSync(QObject):
+    """Keeps your folder in the shared Friends folder current: friends.publish()
+    on a worker thread, at most one at a time (a request during a run runs
+    once more after it), debounced. `status` reports results for Settings."""
+    status = Signal(str)
+    _done = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(8000)
+        self._timer.timeout.connect(self.publish_now)
+        self._running = False
+        self._again = False
+        self.last_status = ""
+        self._done.connect(self._finished)
+
+    def schedule(self, delay_ms: "int | None" = None) -> None:
+        if not config_module.load_readonly().friends.folder:
+            return
+        if delay_ms is not None:
+            self._timer.setInterval(delay_ms)
+        self._timer.start()
+
+    def publish_now(self) -> None:
+        if self._running:
+            self._again = True
+            return
+        s = config_module.load()
+        if not s.friends.folder:
+            return
+        if friends_mod.ensure_identity(s):
+            config_module.save(s)
+        self._running = True
+
+        def run():
+            try:
+                r = friends_mod.publish(s)
+                msg = (f"Shared {r['clips']} edited clip{'s' if r['clips'] != 1 else ''} and "
+                       f"{r['filters']} filters.") if r else ""
+            except Exception as e:  # noqa: BLE001
+                msg = f"Couldn't update your Friends folder: {e}"
+            self._done.emit(msg)
+        threading.Thread(target=run, name="afterglow-friends", daemon=True).start()
+
+    def _finished(self, msg: str) -> None:
+        self._running = False
+        self.last_status = msg
+        self.status.emit(msg)
+        if self._again:
+            self._again = False
+            self.publish_now()
+
+    def wait_idle(self, timeout: float = 30.0) -> bool:
+        import time
+        from PySide6.QtWidgets import QApplication
+        end = time.time() + timeout
+        while (self._running or self._timer.isActive()) and time.time() < end:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        return not self._running
+
+
+_sync: "FriendsSync | None" = None
+
+
+def sync() -> FriendsSync:
+    global _sync
+    if _sync is None:
+        _sync = FriendsSync()
+    return _sync

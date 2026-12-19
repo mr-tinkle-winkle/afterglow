@@ -172,6 +172,10 @@ class SettingsPage(QWidget):
         self.youtube_page = YouTubeSettingsPage(self._settings)
         _add_settings_tab("YouTube", self.youtube_page)
 
+        from .friends_settings import FriendsSettingsPage, build_restore_group
+        self.friends_page = FriendsSettingsPage(self._settings)
+        _add_settings_tab("Friends", self.friends_page)
+
         advanced_page = QWidget()
         advanced_layout = QVBoxLayout(advanced_page)
         advanced_layout.addWidget(self._build_setup_guide_group())
@@ -179,6 +183,7 @@ class SettingsPage(QWidget):
         advanced_layout.addWidget(self._build_reset_group())
         advanced_layout.addWidget(self._build_import_export_group())
         advanced_layout.addWidget(self._build_performance_group())
+        advanced_layout.addWidget(build_restore_group(self))
         advanced_layout.addStretch(1)
         _add_settings_tab("Advanced", advanced_page)
 
@@ -444,6 +449,23 @@ class SettingsPage(QWidget):
         return group
 
     # ------------------------------------------------------------ appearance group
+
+    def _edit_sidebar_buttons(self) -> None:
+        """Settings > Appearance > Edit Sidebar Buttons (gui/sidebar_layout.py): saved
+        and applied to the sidebar right away."""
+        from .sidebar_layout import SidebarEditorDialog
+        from .. import friends as friends_mod
+        dlg = SidebarEditorDialog(self, show_friends=True)
+        self._sidebar_dialog = dlg
+        if dlg.exec() != SidebarEditorDialog.Accepted:
+            return
+        s = config_module.load()
+        s.appearance.sidebar_layout = dlg.result_text()
+        config_module.save(s)
+        self._settings.appearance.sidebar_layout = s.appearance.sidebar_layout
+        w = self.window()
+        if hasattr(w, "apply_sidebar_layout"):
+            w.apply_sidebar_layout()
 
     def _build_theme_group(self) -> CustomGroupBox:
         """Theme picker (gui/theme_presets.py). The choice saves like any other
@@ -830,6 +852,13 @@ class SettingsPage(QWidget):
             "Hide the Local / Uploaded pages and show every clip in one grid. "
             "Uploaded clips whose file was deleted act on the YouTube copy.")
         form.addRow("Merge Local and Uploaded:", self.merge_library_check)
+
+        self.sidebar_edit_btn = CustomButton("Edit Sidebar Buttons…")
+        self.sidebar_edit_btn.setToolTip("Resize the sidebar's buttons (drag the gaps between them) and "
+                                         "swap their places")
+        self.sidebar_edit_btn.setProperty("_ag_no_autosave", True)
+        self.sidebar_edit_btn.clicked.connect(self._edit_sidebar_buttons)
+        form.addRow("Sidebar:", self.sidebar_edit_btn)
 
         note = QLabel(
             "Sidebar/border settings apply next launch (the sidebar buttons "
@@ -1295,6 +1324,7 @@ class SettingsPage(QWidget):
         self.input_overlay_page.save_into(self._settings)
         self.indicator_group.save_into(self._settings)
         self.youtube_page.save_into(self._settings)
+        self.friends_page.save_into(self._settings)
         # flipped from the previewer since this page loaded its copy: keep the latest
         self._settings.preview_input_overlay = config_module.load().preview_input_overlay
         config_module.save(self._settings)

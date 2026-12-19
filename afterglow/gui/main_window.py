@@ -63,6 +63,7 @@ def _notify(text: str) -> None:
 _SETTINGS_INDEX = 0
 _LIBRARY_INDEX = 1
 _EDITOR_INDEX = 2
+_FRIENDS_INDEX = 3          # appended last (the Friends page is built on first use)
 
 SIDEBAR_WIDTH_FRACTION = 0.07  # of the whole window's width
 SIDEBAR_MIN_WIDTH = 64
@@ -174,20 +175,24 @@ class MainWindow(QMainWindow):
         self.settings_nav_btn = LibraryTabButton(resource_qpixmap("settings.png"), "full")
         self.settings_nav_btn.setToolTip(word("nav_settings", "Settings"))
 
-        # Library and Editor stretch to fill most of the sidebar's
-        # vertical space; the gear stays a fixed small size at the bottom
-        # -- just tall enough for its icon (same size as the other two)
-        # plus a little padding, set alongside the sidebar width below.
-        self.library_nav_btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        self.editor_nav_btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        sidebar_layout.addWidget(self.library_nav_btn, stretch=1)
-        sidebar_layout.addWidget(self.editor_nav_btn, stretch=1)
-        self.settings_nav_btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        sidebar_layout.addWidget(self.settings_nav_btn)
+        # Friends: shown under Library once a friend's folder is in the shared
+        # Friends folder (gui/friends_page.py, afterglow/friends.py).
+        self.friends_nav_btn = LibraryTabButton(resource_qpixmap("friends.png"), "full")
+        self.friends_nav_btn.setToolTip(word("nav_friends", "Friends"))
+        self.friends_nav_btn.set_theme_word(word("nav_friends"))
+
+        # Order and height shares: Settings > Appearance > Edit Sidebar Buttons
+        # (gui/sidebar_layout.py). By default Library and Editor (and Friends)
+        # share the height; the gear stays just tall enough for its icon.
+        self._sidebar_layout = sidebar_layout
+        self._nav_buttons = {"library": self.library_nav_btn, "friends": self.friends_nav_btn,
+                             "editor": self.editor_nav_btn, "settings": self.settings_nav_btn}
+        self.apply_sidebar_layout()
 
         self.nav_group.addButton(self.library_nav_btn, _LIBRARY_INDEX)
         self.nav_group.addButton(self.editor_nav_btn, _EDITOR_INDEX)
         self.nav_group.addButton(self.settings_nav_btn, _SETTINGS_INDEX)
+        self.nav_group.addButton(self.friends_nav_btn, _FRIENDS_INDEX)
         self.nav_group.idClicked.connect(self._on_nav_clicked)
 
         self.stack = QStackedWidget()
@@ -209,6 +214,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(QWidget())
         self.stack.addWidget(self.library_page)
         self.stack.addWidget(QWidget())
+        self.stack.addWidget(QWidget())        # Friends (built on first use)
+        self._friends_page = None
 
         # Double-click / context-menu "Edit" in the Library routes here to
         # the Editor page (and loads that video into it).
@@ -236,6 +243,74 @@ class MainWindow(QMainWindow):
         # to build widgets, not import everything first.
         QTimer.singleShot(1500, self._preload_page_modules)
         QTimer.singleShot(2500, self._auto_keyframe_interval)
+        self._setup_friends()
+
+    # ------------------------------------------------------------ sidebar / friends
+
+    def apply_sidebar_layout(self) -> None:
+        """Lays the sidebar's buttons out by the saved order and height shares."""
+        from .sidebar_layout import current
+        lay = self._sidebar_layout
+        while lay.count():
+            lay.takeAt(0)
+        self._compact_nav = set()
+        for key, weight in current():
+            btn = self._nav_buttons[key]
+            if weight > 0:
+                btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+                btn.setMinimumHeight(0)
+                btn.setMaximumHeight(16777215)
+                lay.addWidget(btn, stretch=max(1, int(round(weight * 1000))))
+            else:
+                btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+                self._compact_nav.add(key)
+                lay.addWidget(btn)
+        if self.isVisible():
+            self._size_nav_buttons()
+
+    def _setup_friends(self) -> None:
+        from . import friends_page
+        from .. import friends as friends_mod
+        self.friends_nav_btn.setVisible(friends_mod.has_friends())
+        self._friends_timer = QTimer(self)
+        self._friends_timer.setInterval(20000)       # a friend's folder appearing (Syncthing) shows the button
+        self._friends_timer.timeout.connect(self._check_friends)
+        self._friends_timer.start()
+        sync = friends_page.sync()
+        sync.schedule(6000)                           # your folder, once the window is up
+        watcher = getattr(self.library_page, "_db_watcher", None)
+        if watcher is not None:
+            watcher.fileChanged.connect(lambda _p: sync.schedule(8000))
+
+    def _check_friends(self) -> None:
+        from .. import friends as friends_mod
+        has = friends_mod.has_friends()
+        if has != self.friends_nav_btn.isVisible():
+            self.friends_nav_btn.setVisible(has)
+            if not has and self.stack.currentIndex() == _FRIENDS_INDEX:
+                self.library_nav_btn.setChecked(True)
+                self._on_nav_clicked(_LIBRARY_INDEX)
+        if has and self._friends_page is not None and self.stack.currentIndex() == _FRIENDS_INDEX:
+            self._friends_page.refresh()
+
+    def open_friend(self, friend_id: str) -> None:
+        """Settings > Stats > a friend: their library on the Friends page."""
+        self.friends_nav_btn.setVisible(True)
+        self.friends_nav_btn.setChecked(True)
+        self._on_nav_clicked(_FRIENDS_INDEX)
+        page = self.friends_page
+        page.refresh()
+        f = next((x for x in page.friends if x.id == friend_id), None)
+        if f is not None:
+            page.open_friend(f)
+
+    @property
+    def friends_page(self):
+        if self._friends_page is None:
+            from .friends_page import FriendsPage
+            self._friends_page = FriendsPage()
+            self._swap_into_stack(_FRIENDS_INDEX, self._friends_page)
+        return self._friends_page
 
     # ------------------------------------------------------------ lazy pages
 
@@ -461,17 +536,7 @@ class MainWindow(QMainWindow):
         # own width, same "just enough padding" idea the old
         # icon_size_for_width() used -- width is always the limiting
         # dimension here since the sidebar is tall and narrow.
-        appearance = config_module.load_readonly().appearance
-        icon_padding = 14
-        base_icon_size = max(width - icon_padding, 8)
-        self.library_nav_btn.set_icon_target_size(round(base_icon_size * appearance.library_icon_size / 100))
-        self.editor_nav_btn.set_icon_target_size(round(base_icon_size * appearance.editor_icon_size / 100))
-        settings_icon_size = round(base_icon_size * appearance.settings_icon_size / 100)
-        self.settings_nav_btn.set_icon_target_size(settings_icon_size)
-        # Settings' fixed height is derived from its own icon size plus
-        # a little padding -- "just enough padding" rather than a fixed
-        # box regardless of how big its icon actually is.
-        self.settings_nav_btn.setFixedHeight(settings_icon_size + 12)
+        self._size_nav_buttons()
 
         # "The current scale is great for fullscreen -- scale everything
         # based on the window size." 1920x1080 is treated as the 1.0x
@@ -484,6 +549,20 @@ class MainWindow(QMainWindow):
         if self._editor_page is not None:
             self._editor_page.apply_scale(scale)
         self.library_page.apply_scale(scale)
+
+    def _size_nav_buttons(self) -> None:
+        width = self.sidebar.width()
+        appearance = config_module.load_readonly().appearance
+        icon_padding = 14
+        base_icon_size = max(width - icon_padding, 8)
+        sizes = {"library": appearance.library_icon_size, "friends": appearance.library_icon_size,
+                 "editor": appearance.editor_icon_size, "settings": appearance.settings_icon_size}
+        for key, btn in self._nav_buttons.items():
+            icon = round(base_icon_size * sizes[key] / 100)
+            btn.set_icon_target_size(icon)
+            # a small button: just tall enough for its icon plus a little padding
+            if key in getattr(self, "_compact_nav", ()):
+                btn.setFixedHeight(icon + 12)
 
     def _on_nav_clicked(self, index: int) -> None:
         if index == _LIBRARY_INDEX:
@@ -517,6 +596,8 @@ class MainWindow(QMainWindow):
             self.settings_page          # built on first use
         elif index == _EDITOR_INDEX:
             self.editor_page            # built on first use
+        elif index == _FRIENDS_INDEX:
+            self.friends_page           # built on first use
 
         crossfade_to_index(self.stack, index)
         # Switching TO Library does refresh it (this is what picks up clips

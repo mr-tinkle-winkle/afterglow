@@ -134,6 +134,21 @@ class AutoFilterRule:
 
 
 @dataclass
+class FriendsSettings:
+    """Friends (Settings > Friends; afterglow/friends.py): a folder shared with
+    friends by Syncthing. afterglow writes only YOUR folder in it (profile +
+    edited clips) and reads your friends' folders; "backup" in it holds the
+    backups Settings > Advanced > Restore from Friends Backup restores."""
+    folder: str = ""                 # the shared folder ("" = Friends off)
+    my_id: str = ""                  # your folder's name in it (made once: name + a few random letters)
+    name: str = ""
+    description: str = ""
+    avatar: str = ""                 # the picture you chose (png / jpg / gif...), copied into your folder
+    share_clips: bool = True         # put your edited clips in your folder
+    backup: bool = True              # keep a backup of your settings + library in <folder>/backup
+
+
+@dataclass
 class StorageRule:
     """Storage Filters (Settings > Filters > Storage): clips with this filter
     are kept in `folder` instead of the clips folder. Rules are in priority
@@ -339,6 +354,11 @@ class AppearanceSettings:
     # One Library grid with every clip (local and uploaded) instead of the
     # Local / Uploaded pages. Clips whose file is gone act on the YouTube copy.
     merge_library_tabs: bool = False
+    # Settings > Appearance > Edit Sidebar Buttons: the sidebar's buttons top to
+    # bottom with each one's share of the height ("id:weight,..."; weight 0 =
+    # just tall enough for its icon). "" = the default (Library and Editor share
+    # the height, Friends between them when there are friends, Settings small).
+    sidebar_layout: str = ""
     # Advanced Editor: which side the track headers (with the 3-line
     # reorder handle) sit on -- "left" | "right".
     editor_track_handle_side: str = "left"
@@ -421,6 +441,7 @@ class AppSettings:
     storage_known_dirs: list[str] = field(default_factory=list)
     card_info: CardInfoSettings = field(default_factory=CardInfoSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
+    friends: FriendsSettings = field(default_factory=FriendsSettings)
 
     def clips_path(self) -> Path:
         return Path(self.clips_dir).expanduser()
@@ -603,12 +624,15 @@ def _load_uncached() -> AppSettings:
         k: v for k, v in raw.items()
         if k in AppSettings.__dataclass_fields__ and k not in (
             "obs", "youtube", "filter_display", "auto_filters", "storage_rules", "card_info", "appearance", "clip_indicator",
+            "friends",
             "default_to_fullscreen",  # old field, folded into appearance.startup_window_mode above
         )
     }
+    friends = FriendsSettings(**_known(FriendsSettings, raw.get("friends", {})))
     settings = AppSettings(
         obs=obs, clip_indicator=clip_indicator, youtube=youtube, filter_display=filter_display,
-        auto_filters=auto_filters, storage_rules=storage_rules, card_info=card_info, appearance=appearance, **top_level,
+        auto_filters=auto_filters, storage_rules=storage_rules, card_info=card_info, appearance=appearance,
+        friends=friends, **top_level,
     )
     _ensure_dirs(settings)
     return settings

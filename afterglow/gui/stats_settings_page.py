@@ -341,6 +341,11 @@ class StatsPage(QWidget):
         if handler is not None:
             handler(video_id)
 
+    def _open_friend(self, friend_id: str) -> None:
+        w = self.window()
+        if hasattr(w, "open_friend"):
+            w.open_friend(friend_id)
+
     def _db_stamp(self):
         try:
             from .. import db
@@ -476,6 +481,27 @@ class StatsPage(QWidget):
                 row.activated.connect(lambda name=name, ids=list(ids): self.filter_requested.emit(
                     {"label": f"Clip type: {name}", "ids": ids, "tags": None}))
                 self.type_rows[name] = row
+                self._body_layout.addWidget(row)
+                self._rows.append(row)
+
+        # ---- friends (Settings > Friends): what each one shares, from their folder
+        try:
+            from .. import friends as friends_mod
+            friend_list = friends_mod.list_friends()
+        except Exception:  # noqa: BLE001
+            friend_list = []
+        self.friend_rows = {}
+        if friend_list:
+            self._section("Friends")
+            most = sum(len(f.clips) for f in friend_list) or 1
+            for f in sorted(friend_list, key=lambda f: (-len(f.clips), f.name.lower())):
+                st = f.stats or {}
+                row = BarRow(f"{f.name}  ·  {st.get('clips', '?')} clips, "
+                             f"{_format_long_duration(float(st.get('length_sec') or 0))}", len(f.clips), most)
+                row.setToolTip(f"{len(f.clips)} edited clips shared")
+                row.set_action(f"Open {f.name}'s library")
+                row.activated.connect(lambda fid=f.id: self._open_friend(fid))
+                self.friend_rows[f.id] = row
                 self._body_layout.addWidget(row)
                 self._rows.append(row)
 
