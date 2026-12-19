@@ -20,10 +20,12 @@ Build order, in progress:
    Tested against a local stand-in for Studio; not yet run against the real YouTube Studio.
 
 ## Themes
-Settings > General > Theme: Synthwave, Phosphor Terminal, Comic Book, Blueprint, Scrapbook, Sumi Ink,
-Aero, Grimoire, Brutalist, Observatory (or the classic afterglow look). Each brings its own colours,
-fonts, icons, words, card frames, background and animations; Scrapbook and Aero also have a Dark mode.
-Pick one and press **Restart to Apply**. **Theme Animations** turns the moving parts off; they also
+Settings > General > Theme opens a picker with a live preview of each: Synthwave, Phosphor Terminal,
+Comic Book, Blueprint, Scrapbook, Sumi Ink, Aero, Grimoire, Brutalist, Observatory, Newspaper,
+Platinum 98, Channel, Fjord, Mocha, Linen (or the classic afterglow look). Each brings its own colours,
+fonts, icons, words, card frames, background and animations; Scrapbook, Aero, Comic Book and Newspaper
+also have a Dark mode, and Newspaper a paper texture (Paper Texture). **Toned Down Text** keeps a
+theme's look but uses plain words ("Search", "Editor"). Pick one and press **Restart to Apply**. **Theme Animations** turns the moving parts off; they also
 pause by themselves whenever afterglow isn't the focused window (no cost while you're in a game).
 
 ## Settings save themselves
@@ -57,8 +59,8 @@ restarting the daemon.
 
 ## Stats
 Settings > Stats shows the library as tiles (clips, total length, size on disk, recent clips,
-unedited / edited / favorites / uploaded, with / without a filter), a bar per filter and per clip
-type, and records (longest, shortest, largest, newest, oldest clip). Each is clickable: a count or
+unedited / edited / favorites / uploaded, with / without a filter, the space edited clips, unedited
+clips and edit backups take), a bar per filter, per clip type and per friend, and records (longest, shortest, largest, newest, oldest clip). Each is clickable: a count or
 bar opens the Library showing exactly those clips (a banner names the view; "Show all" leaves it),
 a record opens that clip in the previewer.
 
@@ -73,6 +75,17 @@ A clip counts as unedited until you change it: trimming, applying or removing a 
 editing its description or favouriting it all remove the unedited highlight (filters added
 automatically at capture don't). "Mark as Unedited" in the right-click menu brings it back.
 
+**Merge Local and Uploaded** (Settings > General > Appearance) shows every clip in one grid instead of
+the Local / Uploaded pages.
+
+A clip's thumbnail can be any frame: **Mark as Thumbnail Frame** in the previewer uses the frame on
+screen, **Thumbnail** in the Advanced Editor uses the frame at the playhead (of the edit, once
+exported). Right-click either button to pick any image instead; right-click a card > **Reset
+Thumbnail** goes back to the first frame. The chosen thumbnail is also the one offered for YouTube.
+
+**Edit Sidebar Buttons** (Settings > General > Appearance): drag the line between two sidebar buttons
+to resize them, drag a button onto another to swap them, double-click one to make it small or full size.
+
 Right-click a clip > **Open Location** shows its file in the desktop's file manager, selected (several
 selected clips: all of them).
 
@@ -86,8 +99,8 @@ Common sort on top): a card's Filters button, "Filters..." in a card's
 right-click menu (for one clip or every selected clip) and the previewer's Filters button. It stays
 open while filters are ticked or added and closes on Done, Escape or a click elsewhere.
 
-Storage Filters (Settings > Filters > Storage) keep clips with a given filter in a folder of their
-own, for example every clip tagged "Ace" in `/mnt/games/Ace Clips`. New clips are saved straight into
+Storage Filters (Settings > Filters > Storage) keep clips with a given filter (or every Edited / every
+Unedited clip) in a folder of their own, for example every clip tagged "Ace" in `/mnt/games/Ace Clips`. New clips are saved straight into
 their folder, adding or removing a filter moves the clip to match (in the background, also across
 drives), and "Move Existing Clips Now" sorts the clips already in the library. When a clip has several
 such filters, the rule highest in the list wins; clips with none stay in the clips folder. Files dropped
@@ -153,6 +166,23 @@ The indicator runs as its own small process (`afterglow-indicator`), started on 
 or the GUI. On Wayland it is a layer-shell overlay (the flake builds the small shim this needs); on X11 it is
 an always-on-top, click-through window. Design and status: `HANDOFF.md`.
 
+## Friends
+Settings > Friends: pick a folder you and your friends sync (Syncthing, for example), your name, a
+profile picture (a gif animates) and a line about you. afterglow puts your **edited** clips in your
+own folder inside it (with their input overlay, Advanced Editor project and thumbnail; never the
+Edit Backups original) and reads your friends' folders; the syncing itself is the sync app's job.
+When the shared folder is on the same drive as your clips, clips are hard-linked (no extra space).
+
+Once a friend's folder shows up, a **Friends** button appears in the sidebar under Library. It lists
+your friends; click one to see their edited clips with their filters. Click a clip to play it (with
+their input overlay); right-click for Copy, Open Location and Save to My Library. Right-click one of
+their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
+Settings > Stats shows each friend's clips.
+
+With "Backup in Shared Folder" on, your settings, library and filter icons are also kept in the shared
+folder's `backup` folder; on a new computer, Settings > Advanced > **Restore from Friends Backup**
+brings them back, along with your edited clips.
+
 ## Copying clips
 
 The Copy button on a Library card puts the clip on the clipboard as a file, ready to paste into a
@@ -168,6 +198,9 @@ chat app or file manager. A left click copies it as .mp4 (a renamed copy of the 
 The overlay versions take a few seconds to render (the card shows the progress), are kept for the
 next copy, and are made again only after the clip or the overlay's placement changes. They're only
 offered for clips captured with an input overlay. The clip in the library is never changed.
+
+Copied files are put on the clipboard the way a file manager does it and marked so clipboard managers
+leave them alone (KDE's Klipper used to pop up "open with which player?" on every Copy).
 
 ## YouTube upload
 

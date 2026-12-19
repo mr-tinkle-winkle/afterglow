@@ -269,14 +269,6 @@ class AdvancedEditorPage(QWidget):
         self.save_btn.clicked.connect(self.save)
         header.addWidget(self.save_btn)
         header.addSpacing(6)
-        # Filters (top right): the clip's library filters/tags, the same
-        # panel the previewer's Filters button opens.
-        self.filters_btn = CustomButton("Filters")
-        self.filters_btn.setToolTip("Change this clip's filters")
-        self.filters_btn.setMinimumWidth(90)
-        self.filters_btn.clicked.connect(self.toggle_filters_panel)
-        header.addWidget(self.filters_btn)
-        header.addSpacing(6)
         # Thumbnail: the frame at the playhead becomes the clip's thumbnail (now, or
         # on Export when the edit isn't in the video yet); right-click: any image.
         self.thumbnail_btn = CustomButton("Thumbnail")
@@ -288,6 +280,14 @@ class AdvancedEditorPage(QWidget):
         self.thumbnail_btn.setContextMenuPolicy(Qt.CustomContextMenu)
         self.thumbnail_btn.customContextMenuRequested.connect(lambda _p: self.choose_thumbnail_image())
         header.addWidget(self.thumbnail_btn)
+        header.addSpacing(6)
+        # Filters (top right): the clip's library filters/tags, the same
+        # panel the previewer's Filters button opens.
+        self.filters_btn = CustomButton("Filters")
+        self.filters_btn.setToolTip("Change this clip's filters")
+        self.filters_btn.setMinimumWidth(90)
+        self.filters_btn.clicked.connect(self.toggle_filters_panel)
+        header.addWidget(self.filters_btn)
         self._filters_panel = None
         outer.addLayout(header)
 

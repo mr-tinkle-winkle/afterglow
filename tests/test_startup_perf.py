@@ -152,7 +152,7 @@ w.show()
 pump(0.3)
 check(w._settings_page is None and w._editor_page is None, "Settings and the Editor are not built at startup")
 check("afterglow.gui.settings_page" not in sys.modules or w._settings_page is None, "(their widgets don't exist yet)")
-check(w.stack.count() == 3 and w.stack.currentIndex() == _LIBRARY_INDEX, "the stack still has three slots, Library showing")
+check(w.stack.count() == 4 and w.stack.currentIndex() == _LIBRARY_INDEX, "the stack has four slots (Friends too), Library showing")
 deadline = time.time() + 30
 while time.time() < deadline and (w.library_page.local_tab._refresh_in_progress or thumb_loader.loader().busy()):
     pump(0.05)
@@ -166,7 +166,7 @@ check(w._editor_page is None, "resizing doesn't build the Editor")
 
 w.settings_nav_btn.click()
 pump(0.6)
-check(w._settings_page is not None and w.stack.currentWidget() is w._settings_page and w.stack.count() == 3,
+check(w._settings_page is not None and w.stack.currentWidget() is w._settings_page and w.stack.count() == 4,
       "clicking Settings builds it and shows it")
 check(w._editor_page is None, "...without building the Editor")
 sp = w.settings_page
@@ -177,12 +177,12 @@ pump(0.4)
 check(w.settings_page is sp, "the Settings page is built once")
 w.settings_page.rebuild_requested.emit()
 pump(0.3)
-check(w.settings_page is not sp and w.stack.currentWidget() is w.settings_page and w.stack.count() == 3,
+check(w.settings_page is not sp and w.stack.currentWidget() is w.settings_page and w.stack.count() == 4,
       "Import/Reset still swaps in a fresh Settings page")
 
 w.editor_nav_btn.click()
 pump(0.6)
-check(w._editor_page is not None and w.stack.currentWidget() is w._editor_page and w.stack.count() == 3,
+check(w._editor_page is not None and w.stack.currentWidget() is w._editor_page and w.stack.count() == 4,
       "clicking Editor builds it and shows it")
 check(w.stack.indexOf(w._editor_page) == _EDITOR_INDEX and w.stack.indexOf(w._settings_page) == _SETTINGS_INDEX,
       "both pages sit at their fixed stack positions")

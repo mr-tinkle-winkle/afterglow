@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 61 suites pass (`test_open_location`, `test_indicator_style_off` newest, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 67 suites pass (`test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,70 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Themes round 2, Toned Down Text, the theme picker (newest)
+### Friends, chosen thumbnails, Edit Sidebar Buttons, one merged Library, Copy fix (newest)
+- **Friends** (`afterglow/friends.py`, `gui/friends_page.py`, `gui/friends_settings.py`; Settings >
+  Friends). A folder shared between friends by Syncthing (or any folder sync). afterglow writes only
+  `<shared>/<my_id>/` (`my_id` = name slug + 5 random characters, made once, `friends.my_id`) and
+  reads every other folder in it that has an afterglow `profile.json` (`backup`, `.stfolder`,
+  `.stversions` skipped). Your folder: `profile.json` (name, description, avatar file), `avatar.<ext>`
+  (a gif animates: `Avatar` uses QMovie), `library.json` (clips, filters, stats), `clips/<id>-<file>`
+  (+ its `.input/` overlay sidecar), `projects/<id>.json` (the Advanced Editor project), `thumbs/<id>.jpg`,
+  `filters/<icon>`. Only EDITED clips are shared, with everything about the edit but the Edit Backups
+  original. Clips are hard-linked when the shared folder is on the clips' drive (no extra space),
+  copied otherwise; unchanged files (size + mtime) are left alone; files of clips no longer shared are
+  removed. `FriendsSync` publishes on a worker thread: 6 s after start, 8 s after the library DB
+  changes (debounced), after a Friends setting changes, and on "Update My Folder Now".
+- **Friends page**: sidebar button (`friends.png`) directly under Library, shown only while a
+  friend's folder exists (`has_friends()`, re-checked every 20 s); stack index `_FRIENDS_INDEX = 3`,
+  built on first use. List of friends (picture, name, description, clip count) -> their library:
+  read-only cards (thumbnail, title, length, filters), search, their filters menu (checkable =
+  filter; right-click one -> **Download Filter**: name, icon copied to
+  `~/.local/share/afterglow/filter_icons`, outline colour, crop shape/background, category; an
+  existing filter of that name only gets what it lacks). Card: Play (`FriendClipPlayer`: mpv with
+  their input overlay, toggleable), Copy, Open Location, Save to My Library (copy + overlay +
+  their filters), Copy YouTube Link. Settings > Stats gets a "Friends" section (one row per friend;
+  click = open their library).
+- **Backup**: with "Backup in Shared Folder" on, publishing also writes `<shared>/backup/<my_id>/`:
+  `config.toml`, `library.db` (sqlite backup API), the manifest, filter icons, `backup.json`.
+  Settings > Advanced > **Restore from Friends Backup** (`restore_backup`): settings back (Friends
+  folder + identity kept), DB back (current one kept as `library.db.before-restore`), icons back
+  (tags repointed), and the edited clips copied back from the identity's friend folder into the clips
+  folder for rows whose old path doesn't exist; then the app restarts. Unedited clips aren't in the
+  shared folder, so they come back only if their files are already in the clips folder.
+- **Chosen thumbnails** (`library.set_custom_thumbnail`, `thumbnails.make_custom_from_*`, new column
+  `videos.custom_thumb`): previewer "Mark as Thumbnail Frame" (the frame on screen; right-click: any
+  image via the native file chooser), Advanced Editor "Thumbnail" (playhead frame; when there are
+  unexported edits it's stored as `Project.thumbnail_at` and made from the exported video by
+  `nle.save.save_library_clip`; right-click: any image), card menu "Reset Thumbnail". Files live in
+  `~/.local/share/afterglow/thumbnails/<id>_<ns>.jpg` (new name per change, so the card cache key
+  changes by itself). `get_thumbnail()` returns it too (upload dialog / YouTube thumbnail). Setting
+  one is a user edit (clears Unedited).
+- **Edit Sidebar Buttons** (Settings > Appearance; `gui/sidebar_layout.py`,
+  `appearance.sidebar_layout = "id:weight,..."`, weight 0 = icon-sized): drag the gap between two
+  buttons to resize them, drag a button onto another to swap, double-click = small / full. Applied
+  live (`MainWindow.apply_sidebar_layout`).
+- **Merge Local and Uploaded** (Settings > Appearance, `appearance.merge_library_tabs`): the Local
+  tab stops filtering to local files and the page buttons hide; cards of clips whose file was deleted
+  after upload act on the YouTube copy. Read when the Library is shown; a fresh window starts merged.
+- **Copy fix** ("a popup asks which media player to open it in"): that's KDE Klipper's URL actions
+  reacting to a `file://` URL landing on the clipboard. Copy now puts the files on the clipboard the
+  way file managers do (`text/uri-list`, `x-special/gnome-copied-files`,
+  `application/x-kde-cutselection`) plus `x-kde-passwordManagerHint: secret`, which clipboard
+  managers (Klipper included) skip (`copy_actions.files_mime`). No bundled player needed.
+- **Storage Filters: Edited / Unedited** rules (`storage.EDITED` / `UNEDITED`); edits, undo,
+  favourite, rename and trims re-check the clip's folder. **Stats > Storage**: edited / unedited /
+  edit backups sizes.
+- **UI**: switching to the Library refreshes it after the page fade (230 ms), not before its first
+  frame (first frame after the click: ~70 -> ~57 ms with 48 cards, Aero). A veil-based fade was tried
+  (first frame ~42 ms) but repainting or snapshotting the page mid-fade gave a 35 ms hitch; reverted.
+  Remaining cost at a switch is Qt showing the page's widgets (~15-25 ms) and the app-wide event
+  filter (`app_chrome`) seeing every Show/Polish event.
+- Tests: `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`,
+  `test_storage_edited`; `test_copy_menu` and `test_stats_page` extended.
+  `test_bug_sweep`'s plugged/unplugged-keyboard checks can fail when the whole suite runs back to
+  back on a loaded 2-core machine (timing); they pass run on their own.
+
+### Themes round 2, Toned Down Text, the theme picker
 Concepts: a design canvas of 13 mockups (Newspaper light/dark, Old Macintosh, Platinum 98, Pocket,
 Crossbar, Channel, Fjord, Mocha, Skinamp, Linen, Panel, Comic Book dark). Picked: all but Crossbar,
 Pocket, Panel, Old Macintosh and Skinamp; plus a paper-texture option for Newspaper, a "Toned Down
