@@ -10,6 +10,10 @@ offered in the Advanced Editor's font list.
 | DejaVuSansMono(-Bold).ttf | Phosphor Terminal | same |
 | AfterglowInkGlyphs.otf | Sumi Ink's icons (残 光 巻 筆 硯 蔵 送 墨 印 一) -- a 10-glyph subset of Noto Serif CJK JP Bold, renamed as the OFL requires for a modified version | SIL OFL 1.1, `licenses/noto-cjk-OFL.txt` |
 | MontserratAG-*, PlayfairDisplayAG-*, RobotoAG-*, OrbitronAG-*, CinzelAG-*, CaveatAG-* | the themes' body / title fonts | SIL OFL 1.1, `licenses/` |
+| InterAG-*, NunitoAG-*, OswaldAG-* | Fjord / Linen (Inter), Mocha (Nunito), Newspaper labels (Oswald) -- static instances of the Google Fonts variable fonts, same treatment as the `* AG` fonts above | SIL OFL 1.1, `licenses/inter-OFL.txt`, `nunito-OFL.txt`, `oswald-OFL.txt` |
+| UnifrakturMaguntia-Book.ttf | Newspaper's masthead (unmodified) | SIL OFL 1.1, `licenses/unifrakturmaguntia-OFL.txt` |
+| VarelaRound-Regular.ttf | Channel (unmodified) | SIL OFL 1.1, `licenses/varelaround-OFL.txt` |
+| Kalam-Regular/Bold.ttf | Linen's handwritten titles (unmodified) | SIL OFL 1.1, `licenses/kalam-OFL.txt` |
 
 The `* AG` fonts are fixed-weight instances of the variable fonts in ../fonts
 (made with fontTools' `varLib.instancer`), renamed with an " AG" suffix as the

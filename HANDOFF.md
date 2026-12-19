@@ -51,7 +51,44 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### "Open Location" in the clip menu; clip indicator Style: Off (newest)
+### Themes round 2, Toned Down Text, the theme picker (newest)
+Concepts: a design canvas of 13 mockups (Newspaper light/dark, Old Macintosh, Platinum 98, Pocket,
+Crossbar, Channel, Fjord, Mocha, Skinamp, Linen, Panel, Comic Book dark). Picked: all but Crossbar,
+Pocket, Panel, Old Macintosh and Skinamp; plus a paper-texture option for Newspaper, a "Toned Down
+Text" setting, and the theme choice as a popup of previews instead of a dropdown.
+
+- **New presets** (`gui/theme_presets.py`, ORDER now 16 + classic): `newspaper` (+ Dark mode: "Night
+  Edition"), `platinum` (Platinum 98), `channel`, `fjord`, `mocha`, `linen`; **Comic Book** gained a Dark
+  mode (`backdrop="halftone_dark"`, yellow title ink). New Preset fields: `texture` ("paper": offers
+  the Paper Texture switch), `thumb` ("halftone": grey dot-screen thumbnails), `font_masthead`.
+- **theme_fx additions**: backdrops `newsprint(_dark)` (flat, or with `theme_texture`: grain tiles made
+  once from random bytes + fibres + aged edges + the fold -- `_paint_paper`), `desktop`, `stripes`,
+  `flat`, `linen`, `halftone_dark`; card decor `window` (bevels, sunken thumbnail, title bar with the
+  three buttons) and `column` (column rule; favourites get a red rule on top); hovers `titlebar`
+  (the bar turns navy = the active window) and `ring` (breathing blue ring); header styles
+  `masthead` (blackletter between rules, edition line + date), `titlebar` (navy bar "C:\Clips —
+  N object(s)"), `clock` (title left, time/date right, repaints every 15 s), `leather` (stitched).
+  With the paper texture on, card and info-box fills are see-through (`theme_fx.card_fill`) so the
+  stories sit on the paper. Halftone thumbnails: `video_card._treat_thumb` (grayscale, overlay
+  contrast, multiplied 4 px dot tile; darker for Night Edition), once per thumbnail, in the cache key.
+- **Fonts** (`gui/resources/theme_fonts/`, README updated): Inter AG, Nunito AG, Oswald AG (static
+  instances, as for the other `* AG` fonts), UnifrakturMaguntia, Varela Round, Kalam (unmodified);
+  licences in `licenses/`.
+- **Toned Down Text** (`appearance.theme_plain_text`, Settings > General): `theme_presets.word()` and
+  the Library header use `PLAIN_WORDS` ("Search", "Editor", "Library", "{count} clips"...), and theme
+  icons that are WORDS ("EDIT", "rm", "~/") become symbols (`PLAIN_GLYPHS`); the look stays. Read
+  once per process, like the theme (restart to apply).
+- **Paper Texture** (`appearance.theme_texture`, default on; enabled only for themes with `texture`).
+- **Theme picker** (`gui/theme_picker.py`): the Theme row is a button opening `ThemePickerDialog`, a
+  grid of `ThemeTile`s each painting a miniature Library in that theme (`paint_theme_preview`: the
+  real backdrop layer, sidebar, header in the theme's title style, 2 x 2 cards; dark previews when
+  Dark Mode is ticked). Clicking a tile picks it; the hidden combo still holds the value.
+- Fixed while checking: the theme header's clip count showed 0 ("ISSUE #0!") -- the first screen is
+  built before the header exists and no later signal reached it. `_VideoGridTab.count_changed` now
+  reports every (re)build and the header takes the count when it's made.
+`tests/test_new_themes.py`; `test_themes.py` updated for 16 themes / 4 dark modes.
+
+### "Open Location" in the clip menu; clip indicator Style: Off
 **Open Location** (right-click a clip; also on the Uploaded tab when the local file is still there):
 `gui/open_location.show_in_file_manager(paths)` sends `org.freedesktop.FileManager1.ShowItems`
 (file URIs, async via QtDBus so the window never waits on the file manager starting) -- Dolphin /

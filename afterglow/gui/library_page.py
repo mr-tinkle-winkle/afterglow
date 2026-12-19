@@ -272,6 +272,7 @@ class _VideoGridTab(QWidget):
     edit_requested = Signal(int)
     preview_requested = Signal(object, object)  # video, neighbor_provider
     loading_changed = Signal(bool)  # True while refresh() is actually rebuilding this tab's grid
+    count_changed = Signal(int)     # how many cards the grid shows (the theme header's count)
 
     def __init__(self, uploaded_only: bool, local_only: bool, parent=None):
         super().__init__(parent)
@@ -937,6 +938,7 @@ class _VideoGridTab(QWidget):
             self._set_row_stretch(columns)
         finally:
             self.grid_container.setUpdatesEnabled(True)
+        self.count_changed.emit(len(self._cards))
 
     def _apply_cards(self, cards: "list[VideoCard]") -> None:
         """Incremental refresh: `cards` (cards kept on screen, cards taken back
@@ -992,6 +994,7 @@ class _VideoGridTab(QWidget):
             self._apply_selection_visuals()
         finally:
             self.grid_container.setUpdatesEnabled(True)
+        self.count_changed.emit(len(self._cards))
 
     def _display_signature(self, videos) -> tuple:
         """Everything a rebuilt grid would depend on. If this matches the
@@ -1099,6 +1102,7 @@ class _VideoGridTab(QWidget):
             self._relayout(self._columns_for_width(self.scroll.viewport().width()))
         finally:
             self.grid_container.setUpdatesEnabled(True)
+        self.count_changed.emit(len(self._cards))
 
     def _make_card(self, video, eager_thumbnail: bool = False) -> "VideoCard":
         card = VideoCard(
@@ -1314,6 +1318,8 @@ class LibraryPage(QWidget):
         self.uploaded_tab.preview_requested.connect(self.preview_requested.emit)
         self.local_tab.loading_changed.connect(self._on_tab_loading_changed)
         self.uploaded_tab.loading_changed.connect(self._on_tab_loading_changed)
+        for _tab in (self.local_tab, self.uploaded_tab):
+            _tab.count_changed.connect(lambda n, t=_tab: self._on_tab_count(t, n))
         # Either tab loading counts as "the library is loading" for the
         # sidebar icon's purposes -- tracked per-tab rather than just
         # forwarding raw signals through, since both tabs can in
@@ -1368,6 +1374,8 @@ class LibraryPage(QWidget):
         if theme_presets.active() is not None:
             self.theme_header = theme_fx.ThemeHeader()
             header.addWidget(self.theme_header, stretch=1)
+            # the first screen may already be built (before the header existed)
+            self.theme_header.set_count(len(getattr(self.local_tab, "_cards", [])))
         else:
             header.addStretch(1)
 
@@ -1616,6 +1624,10 @@ class LibraryPage(QWidget):
     def _on_tab_edit_requested(self, tab: "_VideoGridTab", video_id: int) -> None:
         self._last_edit_tab = tab
         self.edit_requested.emit(video_id)
+
+    def _on_tab_count(self, tab, n: int) -> None:
+        if getattr(self, "theme_header", None) is not None and self._stack.currentWidget() is tab:
+            self.theme_header.set_count(n)
 
     def _on_tab_loading_changed(self, loading: bool) -> None:
         sender = self.sender()

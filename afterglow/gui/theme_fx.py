@@ -52,8 +52,72 @@ def _anim_on() -> bool:
 _static_cache: dict = {}
 
 
+def texture_on(p) -> bool:
+    """The theme's optional texture (Newspaper's paper) is switched on."""
+    if p is None or not p.texture:
+        return False
+    try:
+        from .. import config as config_module
+        return bool(getattr(config_module.load_raw_appearance(), "theme_texture", True))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+_grain_tiles: dict = {}
+
+
+def _grain_tile(seed: int = 3, n: int = 192) -> QPixmap:
+    """A tileable square of soft random grain (gray, opaque): the paper's
+    fibres. Made once from random bytes -- no per-pixel Python loop."""
+    pm = _grain_tiles.get((seed, n))
+    if pm is not None:
+        return pm
+    from PySide6.QtGui import QImage
+    rnd = random.Random(seed)
+    data = bytes(rnd.randint(96, 160) for _ in range(n * n))
+    img = QImage(data, n, n, n, QImage.Format_Grayscale8).copy()
+    # soften: draw it scaled up a little and back, which blurs the pixels into grain
+    small = img.scaled(n // 2, n // 2, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    soft = small.scaled(n, n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    pm = QPixmap.fromImage(soft)
+    _grain_tiles[(seed, n)] = pm
+    return pm
+
+
+def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
+    """Newsprint: grain, a few fibres, a slight age at the edges and the fold."""
+    g.fillRect(QRectF(0, 0, w, h), C(base))
+    g.save()
+    g.setCompositionMode(QPainter.CompositionMode_Overlay)
+    g.setOpacity(0.22 if not dark else 0.30)
+    g.drawTiledPixmap(QRectF(0, 0, w, h), _grain_tile())
+    g.setOpacity(0.12)
+    g.drawTiledPixmap(QRectF(0, 0, w, h), _grain_tile(9, 61))
+    g.restore()
+    rnd = random.Random(21)
+    fib = C("#000000", 12) if not dark else C("#ffffff", 9)
+    for _ in range(int(w * h / 5000)):
+        x, y = rnd.uniform(0, w), rnd.uniform(0, h)
+        ln, ang = rnd.uniform(4, 14), rnd.uniform(0, math.pi)
+        g.setPen(QPen(fib, 0.7))
+        g.drawLine(QPointF(x, y), QPointF(x + math.cos(ang) * ln, y + math.sin(ang) * ln))
+    # yellowed edges
+    rg = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.75)
+    rg.setColorAt(0.55, C("#000000", 0))
+    rg.setColorAt(1, C("#7a5a1a", 34) if not dark else C("#000000", 70))
+    g.fillRect(QRectF(0, 0, w, h), rg)
+    # the horizontal fold
+    fy = h * 0.5
+    fg = QLinearGradient(0, fy - 18, 0, fy + 18)
+    fg.setColorAt(0, C("#000000", 0))
+    fg.setColorAt(0.48, C("#000000", 16 if not dark else 30))
+    fg.setColorAt(0.52, C("#ffffff", 22 if not dark else 6))
+    fg.setColorAt(1, C("#ffffff", 0))
+    g.fillRect(QRectF(0, fy - 18, w, 36), fg)
+
+
 def _static_layer(p, size: QSize) -> QPixmap:
-    key = (p.id, p.backdrop, size.width(), size.height())
+    key = (p.id, p.backdrop, texture_on(p), size.width(), size.height())
     pm = _static_cache.get(key)
     if pm is not None:
         return pm
@@ -170,6 +234,45 @@ def _static_layer(p, size: QSize) -> QPixmap:
         g.fillRect(pm.rect(), rg)
     elif kind == "brutalist":
         g.fillRect(pm.rect(), C("#ffffff"))
+    elif kind == "halftone_dark":
+        g.fillRect(pm.rect(), C(p.library_bg))
+        g.setPen(Qt.NoPen)
+        g.setBrush(C("#2a2f4a"))
+        for y in range(0, h, 14):
+            for x in range((y // 14 % 2) * 7, w, 14):
+                g.drawEllipse(QPointF(x, y), 1.8, 1.8)
+    elif kind in ("newsprint", "newsprint_dark"):
+        dark = kind == "newsprint_dark"
+        if texture_on(p):
+            _paint_paper(g, w, h, p.library_bg, dark)
+        else:
+            g.fillRect(pm.rect(), C(p.library_bg))
+    elif kind == "desktop":
+        g.fillRect(pm.rect(), C(p.library_bg))
+    elif kind == "stripes":
+        g.fillRect(pm.rect(), C(p.library_bg))
+        for y in range(0, h, 7):
+            g.fillRect(QRectF(0, y + 6, w, 1), C("#dfe5ea"))
+    elif kind == "flat":
+        lg = QLinearGradient(0, 0, 0, h)
+        lg.setColorAt(0, C(p.library_bg))
+        lg.setColorAt(1, C(p.library_bg).darker(108))
+        g.fillRect(pm.rect(), lg)
+    elif kind == "linen":
+        g.fillRect(pm.rect(), C(p.library_bg))
+        for y in range(0, h, 3):
+            g.fillRect(QRectF(0, y, w, 1), C("#ffffff", 9))
+        for x in range(0, w, 3):
+            g.fillRect(QRectF(x, 0, 1, h), C("#000000", 30))
+        g.save()
+        g.setCompositionMode(QPainter.CompositionMode_Overlay)
+        g.setOpacity(0.25)
+        g.drawTiledPixmap(QRectF(0, 0, w, h), _grain_tile(5, 97))
+        g.restore()
+        rg = QRadialGradient(QPointF(w / 2, 0), max(w, h))
+        rg.setColorAt(0, C("#ffffff", 14))
+        rg.setColorAt(1, C("#000000", 60))
+        g.fillRect(pm.rect(), rg)
     elif kind == "stars":
         rg = QRadialGradient(QPointF(w * 0.8, h * 0.1), max(w, h))
         rg.setColorAt(0, C("#1d2a6b"))
@@ -426,6 +529,18 @@ class BackdropDriver(QObject):
 # ==========================================================================
 # card frame (painted into VideoCard's cached background)
 # ==========================================================================
+def card_fill(color: QColor) -> QColor:
+    """A card's own fill: see-through on a textured page (Newspaper with its
+    paper texture on), so the stories sit ON the paper instead of on flat
+    panels."""
+    p = tp.active()
+    if p is not None and p.texture and texture_on(p):
+        c = QColor(color)
+        c.setAlpha(0)
+        return c
+    return color
+
+
 def card_body_rect(rect) -> QRectF:
     """The card's own body inside its widget rect -- smaller by the hard
     shadow's offset (the shadow is drawn in the strip that's left)."""
@@ -476,7 +591,38 @@ def paint_card_frame(painter: QPainter, rect, radius: float, favorite: bool, vid
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(rounded_rect_path(body.adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2), radius))
     d = p.decor
-    if d == "dwg":
+    if d == "window":
+        # raised bevel (light top-left, dark bottom-right), as the old desktop's windows
+        b = body.adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.setPen(QPen(C("#ffffff"), 1))
+        painter.drawLine(b.topLeft(), b.topRight())
+        painter.drawLine(b.topLeft(), b.bottomLeft())
+        painter.setPen(QPen(C("#000000"), 1))
+        painter.drawLine(b.bottomLeft(), b.bottomRight())
+        painter.drawLine(b.topRight(), b.bottomRight())
+        b2 = b.adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(C("#dfdfdf"), 1))
+        painter.drawLine(b2.topLeft(), b2.topRight())
+        painter.drawLine(b2.topLeft(), b2.bottomLeft())
+        painter.setPen(QPen(C("#808080"), 1))
+        painter.drawLine(b2.bottomLeft(), b2.bottomRight())
+        painter.drawLine(b2.topRight(), b2.bottomRight())
+        # sunken edge around the thumbnail
+        v = QRectF(video_rect).adjusted(-1.5, -1.5, 1.5, 1.5)
+        painter.setPen(QPen(C("#808080"), 1))
+        painter.drawLine(v.topLeft(), v.topRight())
+        painter.drawLine(v.topLeft(), v.bottomLeft())
+        painter.setPen(QPen(C("#ffffff"), 1))
+        painter.drawLine(v.bottomLeft(), v.bottomRight())
+        painter.drawLine(v.topRight(), v.bottomRight())
+    elif d == "column":
+        # a column rule down the right of each story, a hairline across its foot
+        painter.setPen(QPen(C(p.text, 150), 1))
+        painter.drawLine(QPointF(body.right() - 0.5, body.top() + 4), QPointF(body.right() - 0.5, body.bottom() - 4))
+        if favorite:
+            painter.setPen(QPen(C(p.highlight), 3))
+            painter.drawLine(QPointF(body.left() + 6, body.top() + 1.5), QPointF(body.right() - 8, body.top() + 1.5))
+    elif d == "dwg":
         # dimension line above the thumbnail; a dashed outline on approved (favourite) drawings
         y = video_rect.top() - 9
         painter.setPen(QPen(C(p.border, 160), 1))
@@ -507,7 +653,25 @@ def paint_card_decor(painter: QPainter, rect, favorite: bool, video_id: int) -> 
     d = p.decor
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
-    if d == "tape":
+    if d == "window":
+        # a title bar across the top padding with the three little buttons
+        bar = QRectF(body.left() + 3, body.top() + 3, body.width() - 6, 16)
+        lg = QLinearGradient(bar.left(), 0, bar.right(), 0)
+        lg.setColorAt(0, C("#808080"))
+        lg.setColorAt(1, C("#b5b5b5"))
+        painter.fillRect(bar, lg)
+        for i in range(3):
+            bx = QRectF(bar.right() - 14 * (i + 1) - 1, bar.top() + 2, 12, 11)
+            painter.fillRect(bx, C("#c0c0c0"))
+            painter.setPen(QPen(C("#ffffff"), 1))
+            painter.drawLine(bx.topLeft(), bx.topRight())
+            painter.drawLine(bx.topLeft(), bx.bottomLeft())
+            painter.setPen(QPen(C("#404040"), 1))
+            painter.drawLine(bx.bottomLeft(), bx.bottomRight())
+            painter.drawLine(bx.topRight(), bx.bottomRight())
+        if favorite:
+            _sticker(painter, QPointF(bar.left() + 10, bar.center().y()), 6, "★", "#ffd84a")
+    elif d == "tape":
         tw, th = min(110.0, body.width() * 0.32), 26.0
         painter.translate(body.center().x(), body.top() + 6)
         painter.rotate(-4 + (video_id % 5) * 2)
@@ -592,7 +756,7 @@ def _burst(painter, c, r, color, text=""):
 # ==========================================================================
 ENTER_MS = {"fade": 380, "neon": 520, "scan": 520, "slam": 520, "draw": 700, "drop": 460, "bleed": 650,
             "float": 520, "shimmer": 700, "cut": 0, "twinkle": 600}
-LOOPING_HOVER = {"neon", "cursor", "shine", "sparkle", "orbit"}
+LOOPING_HOVER = {"neon", "cursor", "shine", "sparkle", "orbit", "ring"}
 
 
 class _Clock(QObject):
@@ -887,6 +1051,21 @@ class CardFx(QWidget):
         elif kind == "invert":
             g.setPen(QPen(C("#ff3300", int(255 * h)), 8))
             g.drawRect(r.adjusted(4, 4, -4, -4))
+        elif kind == "titlebar":
+            # the window becomes the active one: its title bar turns navy
+            bar = QRectF(r.left() + 3, r.top() + 3, r.width() - 6 - 44, 16)
+            lg = QLinearGradient(bar.left(), 0, bar.right() + 44, 0)
+            lg.setColorAt(0, C("#000080", int(255 * h)))
+            lg.setColorAt(1, C("#1084d0", int(255 * h)))
+            g.fillRect(bar, lg)
+        elif kind == "ring":
+            # a soft blue ring that breathes while the pointer is over the tile
+            pulse = 0.75 + 0.25 * math.sin((time.monotonic() - self._hover_t0) * 4)
+            for wdt, a in ((9, 70), (4, 200)):
+                c = C(p.highlight, int(a * h * pulse))
+                g.setPen(QPen(c, wdt))
+                g.setBrush(Qt.NoBrush)
+                g.drawPath(rounded_rect_path(r.adjusted(wdt / 2, wdt / 2, -wdt / 2, -wdt / 2), rad))
         elif kind == "orbit":
             per = 2 * (r.width() + r.height())
             for k in range(3):
@@ -934,6 +1113,11 @@ class ThemeHeader(QWidget):
             self._blink.setInterval(530)
             self._blink.timeout.connect(self.update)
             self._blink.start()
+        if self._p is not None and self._p.title_style == "clock":
+            self._minute = QTimer(self)                 # Channel's clock
+            self._minute.setInterval(15000)
+            self._minute.timeout.connect(self.update)
+            self._minute.start()
 
     def set_count(self, n: int) -> None:
         if n != self._count:
@@ -947,8 +1131,16 @@ class ThemeHeader(QWidget):
         p = self._p
         if p is None:
             return
-        title = p.words.get("header_title", "").replace("{count}", str(self._count))
-        sub = p.words.get("header_sub", "").replace("{count}", str(self._count))
+        words = tp.words_of(p)
+        title = words.get("header_title", "").replace("{count}", str(self._count))
+        sub = words.get("header_sub", "").replace("{count}", str(self._count))
+        if p.title_style in ("masthead", "titlebar", "clock", "leather"):
+            g = QPainter(self)
+            g.setRenderHint(QPainter.Antialiasing)
+            g.setRenderHint(QPainter.TextAntialiasing)
+            getattr(self, "_paint_" + p.title_style)(g, p, title, sub)
+            g.end()
+            return
         g = QPainter(self)
         g.setRenderHint(QPainter.Antialiasing)
         g.setRenderHint(QPainter.TextAntialiasing)
@@ -1016,7 +1208,7 @@ class ThemeHeader(QWidget):
             g.fillPath(path, C("#e3262f"))
             g.restore()
             g.strokePath(path, QPen(C("#111111"), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            g.fillPath(path, C("#ffffff"))
+            g.fillPath(path, C("#ffd23f" if tp._dark(p.library_bg) else "#ffffff"))   # dark mode: yellow ink
         elif st == "underline":
             g.fillPath(path, C(p.text))
             br = path.boundingRect()
@@ -1052,6 +1244,124 @@ class ThemeHeader(QWidget):
         else:                                   # spaced / plain
             g.fillPath(path, C(p.text))
         g.end()
+
+
+    # ---- the header styles that lay out their own block
+    def _fit(self, font: QFont, text: str, avail: float) -> QFontMetricsF:
+        fm = QFontMetricsF(font)
+        while fm.horizontalAdvance(text) > avail and font.pixelSize() > 10:
+            font.setPixelSize(font.pixelSize() - 2)
+            fm = QFontMetricsF(font)
+        return fm
+
+    def _paint_masthead(self, g, p, title, sub):
+        """Newspaper: the title in blackletter between two rules, the edition line above."""
+        w, h = self.width(), self.height()
+        ink = C(p.text)
+        sf = QFont(p.nav_font or p.font_body)
+        sf.setPixelSize(max(9, int(h * 0.16)))
+        sf.setLetterSpacing(QFont.PercentageSpacing, 115)
+        sf.setCapitalization(QFont.AllUppercase)
+        sfm = QFontMetricsF(sf)
+        top = sfm.height() + 2 if h > 44 else 0.0
+        if top:
+            g.setFont(sf)
+            g.setPen(C(p.muted))
+            g.drawText(QRectF(8, 0, w - 16, top), Qt.AlignLeft | Qt.AlignVCenter, sub)
+            g.drawText(QRectF(8, 0, w - 16, top), Qt.AlignRight | Qt.AlignVCenter,
+                       time.strftime("%A, %B %d").upper() if not tp.plain_text() else "")
+        tf = QFont(p.font_masthead or p.font_display)
+        tf.setPixelSize(max(12, int((h - top) * 0.8)))
+        fm = self._fit(tf, title, w - 24)
+        rect = QRectF(0, top, w, h - top - 4)
+        g.setFont(tf)
+        g.setPen(ink)
+        g.drawText(rect, Qt.AlignHCenter | Qt.AlignVCenter, title)
+        g.fillRect(QRectF(8, h - 4, w - 16, 1), ink)
+        g.fillRect(QRectF(8, h - 1.5, w - 16, 1.5), ink)
+        if top:
+            g.fillRect(QRectF(8, top, w - 16, 1), ink)
+
+    def _paint_titlebar(self, g, p, title, sub):
+        """Platinum 98: a navy window title bar, with the object count beside it."""
+        w, h = self.width(), self.height()
+        bh = min(30.0, h * 0.6)
+        bar = QRectF(10, (h - bh) / 2, w - 20, bh)
+        lg = QLinearGradient(bar.left(), 0, bar.right(), 0)
+        lg.setColorAt(0, C("#000080"))
+        lg.setColorAt(1, C("#1084d0"))
+        g.fillRect(bar, lg)
+        tf = QFont(p.font_display)
+        tf.setPixelSize(int(bh * 0.55))
+        tp.set_weight(tf, 700)
+        g.setFont(tf)
+        g.setPen(C("#ffffff"))
+        text = f"{title} — {sub}" if sub else title
+        self._fit(tf, text, bar.width() - 80)
+        g.setFont(tf)
+        g.drawText(bar.adjusted(10, 0, -70, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
+        for i, ch in enumerate(("✕", "□", "_")):
+            bx = QRectF(bar.right() - (i + 1) * (bh * 0.72) - 2, bar.top() + bh * 0.18, bh * 0.66, bh * 0.62)
+            g.fillRect(bx, C("#c0c0c0"))
+            g.setPen(QPen(C("#ffffff"), 1))
+            g.drawLine(bx.topLeft(), bx.topRight())
+            g.drawLine(bx.topLeft(), bx.bottomLeft())
+            g.setPen(QPen(C("#404040"), 1))
+            g.drawLine(bx.bottomLeft(), bx.bottomRight())
+            g.drawLine(bx.topRight(), bx.bottomRight())
+            f = QFont(tp.SYM)
+            f.setPixelSize(int(bx.height() * 0.7))
+            g.setFont(f)
+            g.setPen(C("#000000"))
+            g.drawText(bx, Qt.AlignCenter, ch)
+
+    def _paint_clock(self, g, p, title, sub):
+        """Channel: the title and count on the left, the time and date on the right."""
+        w, h = self.width(), self.height()
+        tf = tp.display_font(h * 0.42, p)
+        g.setFont(tf)
+        g.setPen(C(p.text))
+        g.drawText(QRectF(18, 0, w * 0.6, h * 0.62), Qt.AlignLeft | Qt.AlignBottom, title)
+        sf = QFont(p.font_body)
+        sf.setPixelSize(max(11, int(h * 0.22)))
+        g.setFont(sf)
+        g.setPen(C(p.muted))
+        g.drawText(QRectF(18, h * 0.62, w * 0.6, h * 0.38), Qt.AlignLeft | Qt.AlignTop, sub)
+        cf = QFont(p.font_display)
+        cf.setPixelSize(int(h * 0.55))
+        g.setFont(cf)
+        g.setPen(C("#8a96a2"))
+        g.drawText(QRectF(0, 0, w - 18, h * 0.7), Qt.AlignRight | Qt.AlignBottom, time.strftime("%H:%M"))
+        g.setFont(sf)
+        g.setPen(C(p.muted))
+        g.drawText(QRectF(0, h * 0.7, w - 18, h * 0.3), Qt.AlignRight | Qt.AlignTop, time.strftime("%a %m/%d"))
+
+    def _paint_leather(self, g, p, title, sub):
+        """Linen: a stitched brown leather strip with the title pressed into it."""
+        w, h = self.width(), self.height()
+        r = QRectF(4, 4, w - 8, h - 8)
+        lg = QLinearGradient(0, r.top(), 0, r.bottom())
+        lg.setColorAt(0, C("#7a4f2e"))
+        lg.setColorAt(1, C("#5a3a21"))
+        g.fillPath(rounded_rect_path(r, 6), lg)
+        g.save()
+        g.setClipPath(rounded_rect_path(r, 6))
+        g.setCompositionMode(QPainter.CompositionMode_Overlay)
+        g.setOpacity(0.35)
+        g.drawTiledPixmap(r, _grain_tile(13, 64))
+        g.restore()
+        g.setPen(QPen(C("#f6e7d4", 130), 1.2, Qt.DashLine))
+        g.setBrush(Qt.NoBrush)
+        g.drawPath(rounded_rect_path(r.adjusted(5, 5, -5, -5), 4))
+        tf = QFont(p.nav_font or p.font_body)
+        tf.setPixelSize(max(12, int(h * 0.36)))
+        tp.set_weight(tf, 700)
+        g.setFont(tf)
+        g.setPen(C("#000000", 160))
+        text = f"{title}  ·  {sub}" if sub else title
+        g.drawText(r.translated(0, -1), Qt.AlignCenter, text)
+        g.setPen(C("#f6e7d4"))
+        g.drawText(r, Qt.AlignCenter, text)
 
 
 # ==========================================================================

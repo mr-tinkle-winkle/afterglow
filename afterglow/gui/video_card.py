@@ -202,7 +202,7 @@ class _InfoBox(QWidget):
             painter.setRenderHint(QPainter.Antialiasing)
             if self._appearance.rounded_corners_enabled:
                 painter.setClipPath(rounded_rect_path(QRectF(self.rect()), self._appearance.rounded_corner_radius))
-            painter.fillRect(self.rect(), self._theme.accent())
+            painter.fillRect(self.rect(), theme_fx.card_fill(self._theme.accent()))
             painter.end()
             self._bg_cache = pixmap
         painter = QPainter(self)
@@ -314,6 +314,52 @@ class _NonClosingMenu(QMenu):
         if self._is_widget_action_click(event.pos()):
             return
         super().mouseReleaseEvent(event)
+
+
+def _thumb_treatment() -> str:
+    """How the theme treats thumbnails ("" = as they are; Newspaper: "halftone")."""
+    p = theme_presets.active()
+    if p is None or not getattr(p, "thumb", ""):
+        return ""
+    return p.thumb + ("_dark" if theme_presets._dark(p.library_bg) else "")
+
+
+_DOT_TILE = None
+
+
+def _treat_thumb(pixmap: QPixmap) -> QPixmap:
+    """Newspaper: thumbnails printed as grey halftone (desaturated, a little
+    more contrast, a fine dot screen). Done once per thumbnail -- the result
+    is what the cache keeps."""
+    mode = _thumb_treatment()
+    if not mode or pixmap.isNull():
+        return pixmap
+    global _DOT_TILE
+    from PySide6.QtGui import QImage, QPainter, QColor
+    from PySide6.QtCore import QPointF
+    img = pixmap.toImage().convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    if _DOT_TILE is None:
+        _DOT_TILE = QPixmap(4, 4)
+        _DOT_TILE.fill(QColor(255, 255, 255))
+        dp = QPainter(_DOT_TILE)
+        dp.setRenderHint(QPainter.Antialiasing)
+        dp.setPen(Qt.NoPen)
+        dp.setBrush(QColor(110, 110, 110))
+        dp.drawEllipse(QPointF(2, 2), 0.9, 0.9)
+        dp.end()
+    g = QPainter(img)
+    g.setCompositionMode(QPainter.CompositionMode_Overlay)       # more contrast
+    g.setOpacity(0.35)
+    g.drawImage(0, 0, img.copy())
+    g.setCompositionMode(QPainter.CompositionMode_Multiply)      # the dot screen
+    g.setOpacity(0.55)
+    g.drawTiledPixmap(img.rect(), _DOT_TILE)
+    if mode.endswith("_dark"):
+        g.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        g.setOpacity(0.22)
+        g.fillRect(img.rect(), QColor(0, 0, 0))
+    g.end()
+    return QPixmap.fromImage(img)
 
 
 class VideoCard(QWidget):
@@ -881,10 +927,10 @@ class VideoCard(QWidget):
                 # ring is rounded -- clip to a (correspondingly smaller)
                 # rounded path instead of just filling the rect outright.
                 painter.setClipPath(rounded_rect_path(inner_rect, max(0.0, radius - border_width)))
-                painter.fillRect(self.rect(), self._theme.card_background())
+                painter.fillRect(self.rect(), theme_fx.card_fill(self._theme.card_background()))
                 painter.setClipping(False)
             else:
-                painter.fillRect(inner_rect, self._theme.card_background())
+                painter.fillRect(inner_rect, theme_fx.card_fill(self._theme.card_background()))
         else:
             # Plain background portrusion -- rounded, theme-colored.
             # This is what's visible in the padding gaps around the
@@ -897,7 +943,7 @@ class VideoCard(QWidget):
             # own background color (this used to also do the latter).
             if radius:
                 painter.setClipPath(rounded_rect_path(outer_rect, radius))
-            painter.fillRect(outer_rect, self._theme.card_background())
+            painter.fillRect(outer_rect, theme_fx.card_fill(self._theme.card_background()))
             painter.setClipping(False)
 
         # Video-thumbnail border: the unedited-highlight gradient for an
@@ -1044,7 +1090,7 @@ class VideoCard(QWidget):
         # Keyed by the SOURCE (clip file or YouTube thumbnail) + its mtime +
         # everything that changes the result: a trim rewrites the clip (new
         # mtime), a changed radius re-renders.
-        cache_key = (str(source), mtime, radius, THUMB_SIZE.width(), THUMB_SIZE.height())
+        cache_key = (str(source), mtime, radius, THUMB_SIZE.width(), THUMB_SIZE.height(), _thumb_treatment())
         cached = _THUMB_PIXMAP_CACHE.get(cache_key)
         if cached is not None:
             _THUMB_PIXMAP_CACHE.move_to_end(cache_key)
@@ -1057,7 +1103,7 @@ class VideoCard(QWidget):
                 ready = small if small is not None and small.exists() else None
             image = thumb_loader.read_scaled_cover(ready, THUMB_SIZE) if ready is not None else None
             if image is not None:
-                pixmap = round_pixmap_corners(QPixmap.fromImage(image), radius)
+                pixmap = round_pixmap_corners(_treat_thumb(QPixmap.fromImage(image)), radius)
                 _THUMB_PIXMAP_CACHE[cache_key] = pixmap
                 return pixmap
         self._thumb_request = (video.id, video.path, explicit)
@@ -1089,7 +1135,7 @@ class VideoCard(QWidget):
             if image is None or image.isNull():
                 pixmap = round_pixmap_corners(_placeholder_pixmap(), radius)
             else:
-                pixmap = round_pixmap_corners(QPixmap.fromImage(image), radius)
+                pixmap = round_pixmap_corners(_treat_thumb(QPixmap.fromImage(image)), radius)
                 _THUMB_PIXMAP_CACHE[key] = pixmap
                 while len(_THUMB_PIXMAP_CACHE) > _THUMB_PIXMAP_CACHE_MAX:
                     _THUMB_PIXMAP_CACHE.popitem(last=False)
@@ -1104,7 +1150,7 @@ class VideoCard(QWidget):
         if thumb_path is not None:
             image = thumb_loader.read_scaled_cover(thumb_path, THUMB_SIZE)
             if image is not None:
-                pixmap = QPixmap.fromImage(image)
+                pixmap = _treat_thumb(QPixmap.fromImage(image))
         if pixmap is None:
             pixmap = _placeholder_pixmap()
         return round_pixmap_corners(pixmap, radius)

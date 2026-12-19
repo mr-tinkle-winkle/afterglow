@@ -81,6 +81,9 @@ class Preset:
     decor: str = ""                  # extra card decoration ("tape", "dwg", "seal", "corners", ...)
     title_style: str = "plain"       # Library header title treatment
     dark: "dict | None" = None       # overrides for the Dark mode variant (when offered)
+    texture: str = ""                # an optional texture this theme offers (Settings > "Paper Texture"): "paper"
+    thumb: str = ""                  # how card thumbnails are treated: "" = as they are, "halftone" = newsprint
+    font_masthead: str = ""          # title_style "masthead": the header's title face
 
 
 def _g(**kw):
@@ -169,6 +172,13 @@ _add(Preset(
                search="Who goes there?!", empty_local="Our story begins… with no clips yet!",
                empty_uploaded="Nothing published yet!", badge_uploaded="OUT NOW!", fav="★"),
     backdrop="halftone", enter="slam", hover="pow", decor="caption", title_style="comic",
+    dark=dict(app_bg="#0b0d16", library_bg="#12141f", card_bg="#1f2336", accent="#1f2336", tab="#2b5cff",
+              text="#f4f1e8", text_outline="#12141f", muted="#a9b0cc", icon="#ffffff", highlight="#ffd23f",
+              border="#f4f1e8", fav_border="#ffd23f", shadow="#000000",
+              unedited=("#ffd23f", "#e8364a", "#ffd23f"), selected=("#3ec7ff", "#3ec7ff"),
+              page_border=("#f4f1e8", "#f4f1e8"), btn_fill="#2b5cff", btn_line="#000000",
+              icon_outline="#000000", backdrop="halftone_dark",
+              header_sub="Meanwhile, after dark…"),
 ))
 
 _add(Preset(
@@ -338,8 +348,147 @@ _add(Preset(
     backdrop="stars", enter="twinkle", hover="orbit", title_style="spaced",
 ))
 
+_add(Preset(
+    "newspaper", "Newspaper", "Broadsheet columns, halftone photos and a blackletter masthead.",
+    btn_fill="#f3eee2", btn_line="#161513", btn_line_w=1.0,
+    app_bg="#e9e3d4", library_bg="#f3eee2", card_bg="#f3eee2", accent="#f3eee2", tab="#161513",
+    text="#161513", text_outline="#f3eee2", text_outline_width=0.0, muted="#5d574c", icon="#161513",
+    highlight="#b3261e", border="", border_width=0.0,
+    unedited=("#b3261e", "#b3261e"), selected=("#161513", "#161513"), page_border=("#161513", "#161513"),
+    radius=0, tab_fg="#f3eee2",
+    font_body="Tinos", font_display="Playfair Display AG", display_weight=700, nav_font="Oswald AG",
+    font_masthead="UnifrakturMaguntia",
+    glyphs=_g(**{"library.png": ("❡", SYM), "editor.png": ("✎", SYM), "settings.png": ("☰", SYM),
+                 "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("✉", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✎", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("§", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}),
+    words=dict(nav_library="The Archive", nav_editor="The Press Room", nav_settings="The Desk", tab_local="Local Edition",
+               tab_uploaded="The Wire", header_title="The Afterglow Gazette", header_sub="Late Edition · {count} stories",
+               search="Search the archive", empty_local="No news yet. Go make some.",
+               empty_uploaded="Nothing on the wire yet.", badge_uploaded="ON THE WIRE", fav="★"),
+    backdrop="newsprint", enter="fade", hover="lift", decor="column", title_style="masthead",
+    texture="paper", thumb="halftone",
+    dark=dict(app_bg="#0e0d0b", library_bg="#141311", card_bg="#141311", accent="#141311", tab="#e9e3d5",
+              text="#e9e3d5", text_outline="#141311", muted="#a59d8c", icon="#e9e3d5", highlight="#d9544a",
+              unedited=("#d9544a", "#d9544a"), selected=("#e9e3d5", "#e9e3d5"), page_border=("#e9e3d5", "#e9e3d5"),
+              tab_fg="#141311", btn_fill="#141311", btn_line="#e9e3d5", backdrop="newsprint_dark",
+              header_sub="Night Edition · {count} stories"),
+))
+
+_add(Preset(
+    "platinum", "Platinum 98", "Gray bevels, navy title bars and a teal desktop.",
+    btn_fill="#c0c0c0", btn_line="#404040", btn_line_w=1.0,
+    app_bg="#c0c0c0", library_bg="#008080", card_bg="#c0c0c0", accent="#c0c0c0", tab="#c0c0c0",
+    text="#000000", text_outline="#c0c0c0", text_outline_width=0.0, muted="#303030", icon="#000000",
+    highlight="#000080", border="", border_width=0.0,
+    unedited=("#000080", "#1084d0"), selected=("#000080", "#1084d0"), page_border=("#dfdfdf", "#808080"),
+    radius=0, tab_fg="#000000",
+    font_body="Roboto AG", font_display="Roboto AG", display_weight=700,
+    glyphs=_g(**{"library.png": ("▣", SYM), "editor.png": ("✂", SYM), "settings.png": ("⚙", SYM),
+                 "local_videos.png": ("▤", SYM), "uploaded_videos.png": ("⇪", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("▼", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}),
+    words=dict(nav_library="My Clips", nav_editor="Clip Editor", nav_settings="Control Panel", tab_local="My Computer",
+               tab_uploaded="Network", header_title="C:\\Clips", header_sub="{count} object(s)",
+               search="Find: Files or Clips…", empty_local="This folder is empty.", empty_uploaded="This folder is empty.",
+               badge_uploaded="Shared", fav="★"),
+    backdrop="desktop", enter="cut", hover="titlebar", decor="window", title_style="titlebar",
+))
+
+_add(Preset(
+    "channel", "Channel", "Rounded white tiles on soft stripes, like a console's home menu.",
+    btn_fill="#ffffff", btn_line="#c8d0d8", btn_line_w=2.0,
+    app_bg="#e3e8ed", library_bg="#f4f6f8", card_bg="#ffffff", accent="#ffffff", tab="#ffffff",
+    text="#3c4148", text_outline="#ffffff", text_outline_width=0.0, muted="#5f6b77", icon="#5f6b77",
+    highlight="#34bfe8", border="#c8d0d8", border_width=3.0, fav_border="#34bfe8", shadow="#b7c0c9", shadow_offset=2,
+    unedited=("#34bfe8", "#9be3f7"), selected=("#34bfe8", "#34bfe8"), page_border=("#d5dce2", "#c8d0d8"),
+    radius=22, tab_fg="#34a8d0",
+    font_body="Varela Round", font_display="Varela Round", display_weight=400,
+    glyphs=_g(**{"library.png": ("▶", SYM), "editor.png": ("✂", SYM), "settings.png": ("⚙", SYM),
+                 "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("☁", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("◍", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}),
+    words=dict(nav_library="Clip Channel", nav_editor="Edit Channel", nav_settings="System Settings", tab_local="Saved",
+               tab_uploaded="Online", header_title="Clip Channel", header_sub="{count} clips",
+               search="Search clips", empty_local="No clips yet.", empty_uploaded="Nothing online yet.",
+               badge_uploaded="Online", fav="★"),
+    backdrop="stripes", enter="float", hover="ring", title_style="clock",
+))
+
+_add(Preset(
+    "fjord", "Fjord", "Calm arctic blue-greys from a well-known editor palette.",
+    btn_fill="#3b4252", btn_line="", btn_line_w=0.0,
+    app_bg="#272c36", library_bg="#2e3440", card_bg="#3b4252", accent="#434c5e", tab="#434c5e",
+    text="#eceff4", text_outline="#2e3440", text_outline_width=0.0, muted="#a3adc2", icon="#d8dee9",
+    highlight="#88c0d0", border="", border_width=0.0,
+    unedited=("#ebcb8b", "#d08770"), selected=("#88c0d0", "#81a1c1"), page_border=("#3b4252", "#2e3440"),
+    radius=8, tab_fg="#88c0d0",
+    font_body="Inter AG", font_display="Inter AG", display_weight=700,
+    glyphs=_g(**{"library.png": ("▶", SYM), "editor.png": ("✂", SYM), "settings.png": ("⚙", SYM),
+                 "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("☁", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("≡", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}),
+    words=dict(nav_library="Library", nav_editor="Editor", nav_settings="Settings", tab_local="Local",
+               tab_uploaded="Uploaded", header_title="Library", header_sub="{count} clips",
+               search="Search clips", empty_local="No clips yet.", empty_uploaded="Nothing uploaded yet.",
+               badge_uploaded="Uploaded", fav="★"),
+    backdrop="flat", enter="fade", hover="lift", title_style="plain",
+))
+
+_add(Preset(
+    "mocha", "Mocha", "Soft pastels on a cosy dark base, from a popular pastel palette.",
+    btn_fill="#313244", btn_line="", btn_line_w=0.0,
+    app_bg="#181825", library_bg="#1e1e2e", card_bg="#313244", accent="#45475a", tab="#45475a",
+    text="#cdd6f4", text_outline="#1e1e2e", text_outline_width=0.0, muted="#a6adc8", icon="#cba6f7",
+    highlight="#cba6f7", border="", border_width=0.0,
+    unedited=("#fab387", "#f5c2e7"), selected=("#cba6f7", "#f5c2e7"), page_border=("#45475a", "#313244"),
+    radius=16, tab_fg="#cba6f7",
+    font_body="Nunito AG", font_display="Nunito AG", display_weight=800,
+    glyphs=_g(**{"library.png": ("♡", SYM), "editor.png": ("✂", SYM), "settings.png": ("✿", SYM),
+                 "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("☁", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("✿", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("♥", SYM), "favorite_star_off_icon.png": ("♡", SYM)}),
+    words=dict(nav_library="Library", nav_editor="Editor", nav_settings="Settings", tab_local="Local",
+               tab_uploaded="Uploaded", header_title="your clips ♡", header_sub="{count} cosy clips",
+               search="search your clips…", empty_local="nothing here yet ♡", empty_uploaded="nothing uploaded yet",
+               badge_uploaded="uploaded", fav="♥"),
+    backdrop="flat", enter="float", hover="lift", title_style="plain",
+))
+
+_add(Preset(
+    "linen", "Linen", "Dark linen, stitched leather and glossy buttons; clips are photo prints.",
+    btn_fill="#3d7fe0", btn_line="#1d4f9e", btn_line_w=1.0,
+    app_bg="#dfe2e6", library_bg="#2f3237", card_bg="#fbfaf6", accent="#fbfaf6", tab="#3d7fe0",
+    text="#2a2a2a", text_outline="#fbfaf6", text_outline_width=0.0, muted="#6b6b6b", icon="#ffffff",
+    highlight="#3d7fe0", border="", border_width=0.0, shadow="#000000aa", shadow_offset=4,
+    unedited=("#ffcf3f", "#3d7fe0"), selected=("#3d7fe0", "#8ab4f0"), page_border=("#8a9099", "#5d6672"),
+    radius=3, tab_fg="#ffffff",
+    font_body="Inter AG", font_display="Kalam", display_weight=700, nav_font="Inter AG",
+    glyphs=_g(**{"library.png": ("▶", SYM), "editor.png": ("✂", SYM), "settings.png": ("⚙", SYM),
+                 "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("☁", SYM),
+                 "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                 "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("✿", SYM), "delete_icon.png": ("✕", SYM),
+                 "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}),
+    words=dict(nav_library="Library", nav_editor="Editor", nav_settings="Settings", tab_local="Local",
+               tab_uploaded="Uploaded", header_title="Clips", header_sub="{count} clips",
+               search="Search", empty_local="No clips yet.", empty_uploaded="Nothing uploaded yet.",
+               badge_uploaded="Uploaded", fav="★"),
+    backdrop="linen", enter="drop", hover="lift", title_style="leather",
+))
+
 ORDER = ("classic", "synthwave", "terminal", "comic", "blueprint", "scrapbook", "ink", "aero", "grimoire",
-         "brutalist", "observatory")
+         "brutalist", "observatory", "newspaper", "platinum", "channel", "fjord", "mocha", "linen")
 NAMES = {"classic": "Afterglow (classic)", **{k: v.name for k, v in PRESETS.items()}}
 
 
@@ -390,11 +539,46 @@ def animations_enabled() -> bool:
         return True
 
 
+# "Toned Down Text" (Settings > General): the themes keep their look but use
+# these plain words instead of their own ("Search the archive" -> "Search",
+# "The Press Room" -> "Editor"), and icons that are WORDS ("EDIT", "rm", "~/")
+# fall back to the normal icons.
+PLAIN_WORDS = dict(nav_library="Library", nav_friends="Friends", nav_editor="Editor", nav_settings="Settings",
+                   tab_local="Local", tab_uploaded="Uploaded", header_title="Library", header_sub="{count} clips",
+                   search="Search", empty_local="No clips yet.", empty_uploaded="Nothing uploaded yet.",
+                   badge_uploaded="Uploaded", fav="★")
+
+_plain: "bool | None" = None
+
+
+def plain_text() -> bool:
+    """Toned Down Text is on (read once per process, like the theme)."""
+    global _plain
+    if _plain is None:
+        try:
+            from .. import config as config_module
+            _plain = bool(getattr(config_module.load_raw_appearance(), "theme_plain_text", False))
+        except Exception:  # noqa: BLE001
+            _plain = False
+    return _plain
+
+
+def set_plain_text_for_tests(on: bool) -> None:
+    global _plain
+    _plain = bool(on)
+    _glyph_cache.clear()
+
+
+def words_of(p: "Preset") -> dict:
+    """The words a theme shows: its own, or the plain ones with Toned Down Text."""
+    return dict(PLAIN_WORDS) if plain_text() else p.words
+
+
 def word(key: str, default: str = "", **fmt) -> str:
     p = active()
     if p is None:
         return default
-    w = p.words.get(key, default)
+    w = words_of(p).get(key, default)
     try:
         return w.format(**fmt) if fmt else w.replace("{count}", "").strip()
     except (KeyError, IndexError):
@@ -472,12 +656,14 @@ def glyph_pixmap(name: str):
     if p is None or name not in p.glyphs:
         return None
     color = p.tab_fg if (p.tab_fg and name in TAB_ICONS) else p.icon
-    key = (p.id, color, name)
+    text, family = p.glyphs[name]
+    if plain_text() and (family is None or family == MONO) and any(ch.isalnum() for ch in text):
+        text, family = PLAIN_GLYPHS.get(name, (text, family))     # a WORD as an icon: a symbol instead
+    key = (p.id, color, name, text)
     if key in _glyph_cache:
         return _glyph_cache[key]
     from PySide6.QtCore import Qt, QPointF
     from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap
-    text, family = p.glyphs[name]
     pm = QPixmap(GLYPH_PX, GLYPH_PX)
     pm.fill(Qt.transparent)
     painter = QPainter(pm)
@@ -513,6 +699,14 @@ def glyph_pixmap(name: str):
     painter.end()
     _glyph_cache[key] = pm
     return pm
+
+
+PLAIN_GLYPHS = {"library.png": ("▶", SYM), "editor.png": ("✂", SYM), "settings.png": ("⚙", SYM),
+                "local_videos.png": ("⌂", SYM), "uploaded_videos.png": ("☁", SYM),
+                "search_icon.png": ("⌕", SYM), "search_icon_active.png": ("⌕", SYM), "refresh_icon.png": ("↻", SYM),
+                "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✂", SYM),
+                "copy_icon.png": ("⧉", SYM), "filters_icon.png": ("≡", SYM), "delete_icon.png": ("✕", SYM),
+                "favorite_star_icon.png": ("★", SYM), "favorite_star_off_icon.png": ("☆", SYM)}
 
 
 _GRADIENT_ROLE = {

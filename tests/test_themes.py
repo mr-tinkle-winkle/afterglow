@@ -54,9 +54,10 @@ fams = set(QFontDatabase.families())
 needed = {p.font_body for p in tp.PRESETS.values()} | {p.font_display for p in tp.PRESETS.values()} | {tp.SYM, tp.MONO, tp.INK}
 check(needed <= fams, f"every theme font is bundled and registered (missing: {sorted(needed - fams)})")
 
-check(len(tp.PRESETS) == 10 and tp.ORDER[0] == "classic" and set(tp.ORDER[1:]) == set(tp.PRESETS),
-      "10 themes + classic, all listed in Settings order")
-check({k for k, p in tp.PRESETS.items() if p.dark} == {"scrapbook", "aero"}, "Scrapbook and Aero have Dark mode")
+check(len(tp.PRESETS) == 16 and tp.ORDER[0] == "classic" and set(tp.ORDER[1:]) == set(tp.PRESETS),
+      "16 themes + classic, all listed in Settings order")
+check({k for k, p in tp.PRESETS.items() if p.dark} == {"scrapbook", "aero", "comic", "newspaper"},
+      "Scrapbook, Aero, Comic Book and Newspaper have Dark mode")
 
 user_before = config.load().appearance.afterglow_color_accent
 from afterglow.gui.main_window import MainWindow  # noqa: E402

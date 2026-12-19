@@ -457,7 +457,17 @@ class SettingsPage(QWidget):
             self.theme_combo.addItem(theme_presets.NAMES[tid], tid)
         i = self.theme_combo.findData(getattr(a, "theme", "classic"))
         self.theme_combo.setCurrentIndex(max(0, i))
-        form.addRow("Theme:", self.theme_combo)
+        # The combo keeps the choice (and saves it); what the user sees is a button
+        # that opens the picker of live previews (gui/theme_picker.py).
+        self.theme_combo.setVisible(False)
+        self.theme_pick_btn = CustomButton(theme_presets.NAMES.get(self.theme_combo.currentData(), "Theme") + "  ▸")
+        self.theme_pick_btn.setToolTip("Choose a theme from previews of each")
+        self.theme_pick_btn.clicked.connect(self._open_theme_picker)
+        theme_row = QHBoxLayout()
+        theme_row.addWidget(self.theme_pick_btn)
+        theme_row.addWidget(self.theme_combo)
+        theme_row.addStretch(1)
+        form.addRow("Theme:", theme_row)
         self.theme_blurb = QLabel("")
         self.theme_blurb.setWordWrap(True)
         form.addRow("", self.theme_blurb)
@@ -469,6 +479,16 @@ class SettingsPage(QWidget):
         self.theme_anim_check.setToolTip("The theme's moving background and card animations. "
                                          "Off: the same look, standing still.")
         form.addRow("Theme Animations:", self.theme_anim_check)
+        self.theme_texture_check = CustomCheckBox()
+        self.theme_texture_check.setChecked(bool(getattr(a, "theme_texture", True)))
+        self.theme_texture_check.setToolTip("A real paper texture behind the page instead of a flat colour "
+                                            "(themes that offer one: Newspaper).")
+        form.addRow("Paper Texture:", self.theme_texture_check)
+        self.theme_plain_check = CustomCheckBox()
+        self.theme_plain_check.setChecked(bool(getattr(a, "theme_plain_text", False)))
+        self.theme_plain_check.setToolTip("Keep the theme's look but use plain words: \"Search\" instead of "
+                                          "\"Search the archive\", \"Editor\" instead of \"The Press Room\".")
+        form.addRow("Toned Down Text:", self.theme_plain_check)
         restart_row = QHBoxLayout()
         self.theme_status = QLabel("")
         self.theme_status.setWordWrap(True)
@@ -479,24 +499,39 @@ class SettingsPage(QWidget):
         restart_row.addWidget(self.theme_restart_btn)
         form.addRow("", restart_row)
         self._running_theme = (getattr(a, "theme", "classic"), bool(getattr(a, "theme_dark", False)),
-                               bool(getattr(a, "theme_animations", True)))
+                               bool(getattr(a, "theme_animations", True)), bool(getattr(a, "theme_texture", True)),
+                               bool(getattr(a, "theme_plain_text", False)))
         for w in (self.theme_combo,):
             w.currentIndexChanged.connect(self._refresh_theme_controls)
-        for w in (self.theme_dark_check, self.theme_anim_check):
+        for w in (self.theme_dark_check, self.theme_anim_check, self.theme_texture_check, self.theme_plain_check):
             w.toggled.connect(self._refresh_theme_controls)
         self._refresh_theme_controls()
         return group
 
     def _theme_choice(self) -> tuple:
         return (self.theme_combo.currentData() or "classic", self.theme_dark_check.isChecked(),
-                self.theme_anim_check.isChecked())
+                self.theme_anim_check.isChecked(), self.theme_texture_check.isChecked(),
+                self.theme_plain_check.isChecked())
+
+    def _open_theme_picker(self) -> None:
+        from .theme_picker import ThemePickerDialog
+        dlg = ThemePickerDialog(self.theme_combo.currentData() or "classic", self.theme_dark_check.isChecked(), self)
+        self._theme_picker = dlg
+        if dlg.exec():
+            i = self.theme_combo.findData(dlg.selected)
+            if i >= 0:
+                self.theme_combo.setCurrentIndex(i)
+        self._theme_picker = None
 
     def _refresh_theme_controls(self, *_a) -> None:
         from . import theme_presets
         tid = self.theme_combo.currentData() or "classic"
         p = theme_presets.PRESETS.get(tid)
+        self.theme_pick_btn.setText(theme_presets.NAMES.get(tid, tid) + "  ▸")
         self.theme_blurb.setText(p.blurb if p else "afterglow's own look, with every colour editable below.")
         self.theme_dark_check.setEnabled(bool(p and p.dark))
+        self.theme_texture_check.setEnabled(bool(p and p.texture))
+        self.theme_plain_check.setEnabled(p is not None)
         changed = self._theme_choice() != self._running_theme
         self.theme_restart_btn.setVisible(changed)
         self.theme_status.setText("Saved — restart the window to switch." if changed else "")
@@ -1216,6 +1251,8 @@ class SettingsPage(QWidget):
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()
+        a.theme_texture = self.theme_texture_check.isChecked()
+        a.theme_plain_text = self.theme_plain_check.isChecked()
         a.editor_track_handle_side = self.editor_handle_side_combo.currentData()
 
         for label, edit in (
