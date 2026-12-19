@@ -635,6 +635,15 @@ class VideoPreviewContent(QWidget):
             "keyframe instead of exactly where the handle is."
         )
         trim_row.addWidget(self.frame_perfect_checkbox)
+        # The clip's thumbnail: the frame on screen (left click) or any image
+        # file (right click: the system's file chooser).
+        self.thumb_frame_btn = CustomButton("Mark as Thumbnail Frame")
+        self.thumb_frame_btn.setToolTip("Use the frame on screen as this clip's thumbnail.\n"
+                                        "Right-click: choose any image file instead.")
+        self.thumb_frame_btn.clicked.connect(self._mark_thumbnail_frame)
+        self.thumb_frame_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.thumb_frame_btn.customContextMenuRequested.connect(lambda _p: self._choose_thumbnail_image())
+        trim_row.addWidget(self.thumb_frame_btn)
         self.undo_edits_btn = CustomButton("Undo Edits")
         self.undo_edits_btn.setToolTip("Restore this clip from its edit backup.")
         self.undo_edits_btn.clicked.connect(self._undo_edits)
@@ -1006,6 +1015,7 @@ class VideoPreviewContent(QWidget):
     def _update_trim_buttons(self) -> None:
         video = getattr(self, "_video", None)
         self.undo_edits_btn.setEnabled(bool(video and video.has_edit and video.backup_path))
+        self.thumb_frame_btn.setEnabled(bool(video and not video.local_deleted))
         self._update_upload_button()
 
     def _update_upload_button(self) -> None:
@@ -1055,6 +1065,38 @@ class VideoPreviewContent(QWidget):
             show_message(self, "Trim Failed", str(e))
             return
         self._load_video(library.get_video(self._video.id))
+
+    def _mark_thumbnail_frame(self) -> None:
+        video = getattr(self, "_video", None)
+        if video is None or video.local_deleted:
+            return
+        try:
+            self._video = library.set_custom_thumbnail(video.id, None, at_seconds=float(self._current_pos or 0.0))
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Thumbnail", str(e))
+            return
+        self._flash_thumb_button("Thumbnail Set ✓")
+
+    def _choose_thumbnail_image(self) -> None:
+        video = getattr(self, "_video", None)
+        if video is None:
+            return
+        from .themed_dialogs import get_open_file_name
+        path, _ = get_open_file_name(self, "Choose a Thumbnail Image", "",
+                                     "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff);;All Files (*)")
+        if not path:
+            return
+        try:
+            self._video = library.set_custom_thumbnail(video.id, path)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Thumbnail", str(e))
+            return
+        self._flash_thumb_button("Thumbnail Set ✓")
+
+    def _flash_thumb_button(self, text: str) -> None:
+        btn = self.thumb_frame_btn
+        btn.setText(text)
+        QTimer.singleShot(1600, lambda: btn.setText("Mark as Thumbnail Frame") if btn is not None else None)
 
     def _undo_edits(self) -> None:
         video = getattr(self, "_video", None)

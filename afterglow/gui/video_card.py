@@ -1079,6 +1079,9 @@ class VideoCard(QWidget):
         if cached_path and (self.uploaded_view or video.local_deleted) and Path(cached_path).exists():
             explicit = Path(cached_path)          # YouTube's thumbnail (the Uploaded tab's card art)
             source = explicit
+        elif thumbnails.custom_thumbnail(video) is not None:
+            explicit = thumbnails.custom_thumbnail(video)     # Mark as Thumbnail Frame / a chosen image
+            source = explicit
         elif video.local_deleted:
             return self._render_thumb_pixmap(None, radius)
         else:
@@ -1303,6 +1306,10 @@ class VideoCard(QWidget):
         location_paths = [v.path for v in target_videos if v.path and Path(v.path).exists()]
         location_action = menu.addAction("Open Location" + (f" ({len(location_paths)})" if multi else ""))
         location_action.setEnabled(bool(location_paths))
+        # a chosen thumbnail (previewer "Mark as Thumbnail Frame" / Editor "Thumbnail") back to the default
+        custom_thumb_ids = [v.id for v in target_videos if getattr(v, "custom_thumb", None)]
+        reset_thumb_action = menu.addAction("Reset Thumbnail" + (f" ({len(custom_thumb_ids)})" if multi else "")) \
+            if custom_thumb_ids else None
         delete_action = menu.addAction(f"Delete{count_suffix}")
 
         self.context_menu_opened.emit()
@@ -1333,6 +1340,10 @@ class VideoCard(QWidget):
         elif chosen == location_action:
             from .open_location import show_in_file_manager
             show_in_file_manager(location_paths)
+        elif reset_thumb_action is not None and chosen == reset_thumb_action:
+            for vid in custom_thumb_ids:
+                library.set_custom_thumbnail(vid, None, user_edit=False)
+            self.tags_changed.emit()
         elif chosen == delete_action:
             self._bulk_delete(target_ids)
 

@@ -150,6 +150,7 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
         ("thumb_cache_path", "TEXT"),
         ("file_size_bytes", "INTEGER"),
         ("local_deleted", "INTEGER NOT NULL DEFAULT 0"),
+        ("custom_thumb", "TEXT"),  # a chosen thumbnail (thumbnails.CUSTOM_DIR), or NULL
     ):
         if not _has_column(conn, "videos", col):
             conn.execute(f"ALTER TABLE videos ADD COLUMN {col} {ddl}")

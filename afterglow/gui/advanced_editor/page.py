@@ -276,6 +276,18 @@ class AdvancedEditorPage(QWidget):
         self.filters_btn.setMinimumWidth(90)
         self.filters_btn.clicked.connect(self.toggle_filters_panel)
         header.addWidget(self.filters_btn)
+        header.addSpacing(6)
+        # Thumbnail: the frame at the playhead becomes the clip's thumbnail (now, or
+        # on Export when the edit isn't in the video yet); right-click: any image.
+        self.thumbnail_btn = CustomButton("Thumbnail")
+        self.thumbnail_btn.setToolTip("Use the frame at the playhead as this clip's thumbnail "
+                                      "(applied on Export if there are edits to export).\n"
+                                      "Right-click: choose any image file instead.")
+        self.thumbnail_btn.setMinimumWidth(100)
+        self.thumbnail_btn.clicked.connect(self.set_thumbnail_frame)
+        self.thumbnail_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.thumbnail_btn.customContextMenuRequested.connect(lambda _p: self.choose_thumbnail_image())
+        header.addWidget(self.thumbnail_btn)
         self._filters_panel = None
         outer.addLayout(header)
 
@@ -531,6 +543,49 @@ class AdvancedEditorPage(QWidget):
             return
         if self.ctl.save_edits():
             self._flash("Edits saved -- Export puts them into the video")
+
+    # ================================================================ thumbnail
+    def _thumbnail_video_id(self):
+        if not self.ctl.has_project or self.ctl.mode != "library":
+            return None
+        return self.ctl.project.library_video_id
+
+    def set_thumbnail_frame(self) -> None:
+        vid = self._thumbnail_video_id()
+        if vid is None:
+            self._flash("Thumbnails are for library clips")
+            return
+        t = float(self.ctl.playhead)
+        if self.ctl.export_pending:
+            # the frame of the EDIT, which isn't in the video yet: made on Export
+            self.ctl.project.thumbnail_at = t
+            self._flash("Thumbnail frame set -- applied when you Export")
+            return
+        self.ctl.project.thumbnail_at = None
+        try:
+            library.set_custom_thumbnail(vid, None, at_seconds=t)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Thumbnail", str(e))
+            return
+        self._flash("Thumbnail set")
+
+    def choose_thumbnail_image(self) -> None:
+        vid = self._thumbnail_video_id()
+        if vid is None:
+            self._flash("Thumbnails are for library clips")
+            return
+        from ..themed_dialogs import get_open_file_name
+        path, _ = get_open_file_name(self, "Choose a Thumbnail Image", "",
+                                     "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff);;All Files (*)")
+        if not path:
+            return
+        try:
+            library.set_custom_thumbnail(vid, path)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Thumbnail", str(e))
+            return
+        self.ctl.project.thumbnail_at = None
+        self._flash("Thumbnail set")
 
     # ================================================================ export
     def save(self) -> None:

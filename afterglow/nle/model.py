@@ -389,6 +389,9 @@ class Project:
     # Input overlay: whether the output's overlay sidecar starts shown (the
     # source clip's manifest "visible_by_default").
     overlay_visible_by_default: bool = True
+    # The Editor's "Thumbnail": the output's frame at this time becomes the
+    # library clip's thumbnail on Export (None = leave the thumbnail alone).
+    thumbnail_at: "float | None" = None
     schema_version: int = SCHEMA_VERSION
 
     # ---- queries ---------------------------------------------------------

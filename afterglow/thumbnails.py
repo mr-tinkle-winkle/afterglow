@@ -17,6 +17,68 @@ import threading
 from pathlib import Path
 
 CACHE_DIR = Path.home() / ".cache" / "afterglow" / "thumbnails"
+# Chosen thumbnails ("Mark as Thumbnail Frame", or an image picked for one):
+# kept data, not cache. A new name per change (<id>_<time>.jpg), so anything
+# keyed by the path (the card pixmap cache) sees the change by itself.
+CUSTOM_DIR = (Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+              / "afterglow" / "thumbnails")
+
+
+def custom_thumbnail(video) -> "Path | None":
+    """The clip's chosen thumbnail file, when it has one that still exists."""
+    p = getattr(video, "custom_thumb", None)
+    if p and Path(p).exists():
+        return Path(p)
+    return None
+
+
+def _ffmpeg_to_jpg(args: list, dst: Path) -> "Path | None":
+    CUSTOM_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.tmp.jpg")
+    try:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *args,
+                            "-frames:v", "1", "-q:v", "2", str(tmp)], capture_output=True)
+        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+            os.replace(tmp, dst)
+            return dst
+        return None
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def _custom_name(video_id: int) -> Path:
+    import time
+    return CUSTOM_DIR / f"{video_id}_{time.time_ns()}.jpg"
+
+
+def make_custom_from_frame(video_id: int, video_path: Path, seconds: float) -> "Path | None":
+    """The clip's frame at `seconds` (accurate seek: -ss after -i would decode from
+    the start; before -i ffmpeg still lands on the exact frame for a re-encode)."""
+    if not video_path.exists():
+        return None
+    return _ffmpeg_to_jpg(["-ss", f"{max(0.0, seconds):.3f}", "-i", str(video_path)], _custom_name(video_id))
+
+
+def make_custom_from_image(video_id: int, image_path: Path) -> "Path | None":
+    """Any picture ffmpeg reads (png, jpg, webp, bmp, a gif's first frame...), as a jpg."""
+    if not image_path.exists():
+        return None
+    return _ffmpeg_to_jpg(["-i", str(image_path)], _custom_name(video_id))
+
+
+def drop_old_custom(video_id: int, keep: "Path | None") -> None:
+    try:
+        for old in CUSTOM_DIR.glob(f"{video_id}_*.jpg"):
+            if keep is None or old != Path(keep):
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+    except OSError:
+        pass
 
 
 def get_thumbnail(video_id: int, video_path: Path) -> Path | None:
@@ -26,6 +88,8 @@ def get_thumbnail(video_id: int, video_path: Path) -> Path | None:
     corrupt or zero-frame file) -- callers should fall back to a generic
     placeholder icon in that case rather than treating it as fatal.
     """
+    for f in CUSTOM_DIR.glob(f"{video_id}_*.jpg") if CUSTOM_DIR.exists() else ():
+        return f                     # a chosen thumbnail wins (upload dialog, YouTube thumbnail)
     if not video_path.exists():
         return None
 

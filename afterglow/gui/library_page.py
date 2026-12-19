@@ -1016,7 +1016,7 @@ class _VideoGridTab(QWidget):
             rows.append((v.id, v.path, mtime, v.title, v.description, v.duration_sec, v.created_at,
                          v.has_edit, v.backup_path, v.youtube_video_id, v.youtube_privacy,
                          tuple(v.tags), v.favorite, v.clip_config_id, v.upload_state, v.upload_error,
-                         v.thumb_cache_path, v.local_deleted, v.youtube_title))
+                         v.thumb_cache_path, v.local_deleted, v.youtube_title, v.custom_thumb))
         return (
             tuple(rows),
             tuple(sorted(library.tag_icons().items())),

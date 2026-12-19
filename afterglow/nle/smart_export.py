@@ -252,7 +252,7 @@ def fingerprint(project: Project, f0: int, f1: int, rate: Fraction, ctx: dict) -
             layers.append(segs)
     head = {k: v for k, v in project.to_dict().items()
             if k not in ("tracks", "output_path", "library_video_id", "unsaved_changes", "export_pending",
-                         "overlay_visible_by_default")}
+                         "overlay_visible_by_default", "thumbnail_at")}
     blob = json.dumps({"ctx": ctx, "n": f1 - f0, "project": head, "layers": layers}, sort_keys=True, default=str)
     return hashlib.sha1(blob.encode()).hexdigest()
 

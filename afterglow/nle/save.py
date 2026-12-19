@@ -94,7 +94,14 @@ def save_library_clip(project: Project, progress: "Callable[[float], None] | Non
     # the backup, and the project points there), so replace it with the new
     # output's own sidecar. Never burned in -- see overlay_export.py.
     _write_output_sidecar(project, video.path)
-    return library.record_advanced_edit(video.id, backup)
+    result = library.record_advanced_edit(video.id, backup)
+    if project.thumbnail_at is not None:          # the Editor's "Thumbnail" frame, from the new output
+        try:
+            result = library.set_custom_thumbnail(video.id, None, at_seconds=project.thumbnail_at,
+                                                  user_edit=False) or result
+        except Exception as e:  # noqa: BLE001 -- costs the thumbnail, never the export
+            logging.getLogger("afterglow").warning(f"could not set the thumbnail frame: {e}")
+    return result
 
 
 def _write_output_sidecar(project: Project, out_path) -> None:

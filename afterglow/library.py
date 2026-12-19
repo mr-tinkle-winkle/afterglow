@@ -81,6 +81,7 @@ class Video:
     thumb_cache_path: str | None = None
     file_size_bytes: int | None = None
     local_deleted: bool = False
+    custom_thumb: str | None = None      # "Mark as Thumbnail Frame" / a chosen image (thumbnails.py)
 
     @property
     def path_obj(self) -> Path:
@@ -117,7 +118,8 @@ def _notify_metadata(video_id: int, kind: str) -> None:
 
 
 _UPLOAD_FIELDS = ("upload_state", "upload_error", "youtube_pending_id", "uploaded_at", "youtube_title",
-                  "youtube_description", "youtube_playlist", "thumb_cache_path", "file_size_bytes")
+                  "youtube_description", "youtube_playlist", "thumb_cache_path", "file_size_bytes",
+                  "custom_thumb")
 
 
 def _row_to_video(row: sqlite3.Row, tags: list[str]) -> Video:
@@ -400,6 +402,35 @@ def set_favorite(video_id: int, favorite: bool, user_edit: bool = False) -> Vide
     result = get_video(video_id)
     write_library_manifest()
     _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
+    return result
+
+
+def set_custom_thumbnail(video_id: int, source: "str | Path | None", at_seconds: "float | None" = None,
+                         user_edit: bool = True) -> "Video | None":
+    """The clip's thumbnail: a frame of the clip (`at_seconds`, "Mark as
+    Thumbnail Frame"), any image file (`source`), or None for the default
+    first frame again. Used by the Library cards, the upload dialog and the
+    YouTube thumbnail (thumbnails.get_thumbnail). A user edit clears Unedited."""
+    from . import thumbnails
+    video = get_video(video_id)
+    if video is None:
+        return None
+    if at_seconds is not None:
+        made = thumbnails.make_custom_from_frame(video_id, Path(video.path), float(at_seconds))
+    elif source is not None:
+        made = thumbnails.make_custom_from_image(video_id, Path(source))
+    else:
+        made = None
+    if (at_seconds is not None or source is not None) and made is None:
+        raise ValueError("Couldn't make a thumbnail from that.")
+    with db.get_conn() as conn:
+        conn.execute("UPDATE videos SET custom_thumb = ? WHERE id = ?", (str(made) if made else None, video_id))
+        if user_edit:
+            _mark_user_edit(conn, video_id)
+    thumbnails.drop_old_custom(video_id, keep=made)
+    result = get_video(video_id)
+    write_library_manifest()
+    _storage_follow(video_id)
     return result
 
 
