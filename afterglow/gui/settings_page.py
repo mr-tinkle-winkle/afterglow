@@ -824,6 +824,13 @@ class SettingsPage(QWidget):
         self.startup_window_mode_combo.setCurrentIndex(index if index >= 0 else 0)
         form.addRow("Startup Window Mode:", self.startup_window_mode_combo)
 
+        self.merge_library_check = CustomCheckBox()
+        self.merge_library_check.setChecked(bool(getattr(a, "merge_library_tabs", False)))
+        self.merge_library_check.setToolTip(
+            "Hide the Local / Uploaded pages and show every clip in one grid. "
+            "Uploaded clips whose file was deleted act on the YouTube copy.")
+        form.addRow("Merge Local and Uploaded:", self.merge_library_check)
+
         note = QLabel(
             "Sidebar/border settings apply next launch (the sidebar buttons "
             "are only ever built once)."
@@ -1248,6 +1255,7 @@ class SettingsPage(QWidget):
         a.saved_videos_icon_size = self.saved_videos_icon_size_spin.value()
         a.uploaded_videos_icon_size = self.uploaded_videos_icon_size_spin.value()
         a.startup_window_mode = self.startup_window_mode_combo.currentData()
+        a.merge_library_tabs = self.merge_library_check.isChecked()
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()

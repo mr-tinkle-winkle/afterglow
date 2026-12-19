@@ -1111,7 +1111,7 @@ class _VideoGridTab(QWidget):
             get_selected_ids=lambda: self._selected_ids,
             ensure_selected=self._ensure_selected_for_context_menu,
             neighbor_provider=self.neighbors,
-            uploaded_view=self._uploaded_only,
+            uploaded_view=self._uploaded_only or (not self._local_only and bool(video.local_deleted)),
         )
         card.edit_requested.connect(self.edit_requested.emit)
         card.preview_requested.connect(self.preview_requested.emit)
@@ -1300,7 +1300,8 @@ class LibraryPage(QWidget):
         # already-correct videos are a no-op.
         library.repair_incorrect_creation_dates()
 
-        self.local_tab = _VideoGridTab(uploaded_only=False, local_only=True)
+        self._merged = bool(getattr(config_module.load_readonly().appearance, "merge_library_tabs", False))
+        self.local_tab = _VideoGridTab(uploaded_only=False, local_only=not self._merged)
         self.uploaded_tab = _VideoGridTab(uploaded_only=True, local_only=False)
         # Tracks which tab most recently asked to open a video in the
         # Editor -- neighbors_for() below uses it to answer "prev/next
@@ -1369,6 +1370,8 @@ class LibraryPage(QWidget):
         self._page_button_group.idClicked.connect(self._switch_page)
         header.addWidget(self.local_btn)
         header.addWidget(self.uploaded_btn)
+        self.local_btn.setVisible(not self._merged)
+        self.uploaded_btn.setVisible(not self._merged)
         # the theme's page title in the free space (gui/theme_fx.py); classic: just space
         self.theme_header = None
         if theme_presets.active() is not None:
@@ -1544,6 +1547,28 @@ class LibraryPage(QWidget):
 
     def _active_tab(self) -> "_VideoGridTab":
         return self._stack.currentWidget()
+
+    def apply_merge_setting(self) -> None:
+        """Settings > Appearance "Merge Local and Uploaded": one grid with every
+        clip. The Local tab simply stops filtering to local files (cards of clips
+        whose file is gone act on the YouTube copy -- _make_card) and the page
+        buttons hide. Read whenever the Library is shown; a change rebuilds once."""
+        merged = bool(getattr(config_module.load_readonly().appearance, "merge_library_tabs", False))
+        if merged == getattr(self, "_merged", False):
+            return
+        self._merged = merged
+        self.local_tab._local_only = not merged
+        self.local_btn.setVisible(not merged)
+        self.uploaded_btn.setVisible(not merged)
+        if merged and self._stack.currentWidget() is not self.local_tab:
+            self.local_btn.setChecked(True)
+            self._stack.setCurrentWidget(self.local_tab)
+            self._sync_search_bubble_for_active_tab()
+        self.local_tab.refresh()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.apply_merge_setting()
 
     def _switch_page(self, index: int) -> None:
         crossfade_to_index(self._stack, index)
