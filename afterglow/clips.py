@@ -294,7 +294,9 @@ def _resolve_keyframe_sound(keyframe: str, clip_cfg: "ClipConfig", settings) -> 
         # indicator on, a clap sound set on the clip type wins, else the same chain as always
         # -- "the global clip sound". Played once, here; the indicator never plays sound itself.
         ci = getattr(settings, "clip_indicator", None)
-        clap = (clip_cfg.indicator_clap_sound or getattr(ci, "clap_sound", "")) if getattr(ci, "enabled", False) else ""
+        # (style "off" has no clapper, so no clapper noise: the clip's usual sound plays)
+        clap = ((clip_cfg.indicator_clap_sound or getattr(ci, "clap_sound", ""))
+                if getattr(ci, "enabled", False) and getattr(ci, "style", "") != "off" else "")
         return (
             clap
             or clip_cfg.sound_path

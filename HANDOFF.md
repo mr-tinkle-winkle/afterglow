@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 59 suites pass (`test_edit_clears_unedited` newest, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 61 suites pass (`test_open_location`, `test_indicator_style_off` newest, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,33 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Any user edit removes the "unedited" mark (newest)
+### "Open Location" in the clip menu; clip indicator Style: Off (newest)
+**Open Location** (right-click a clip; also on the Uploaded tab when the local file is still there):
+`gui/open_location.show_in_file_manager(paths)` sends `org.freedesktop.FileManager1.ShowItems`
+(file URIs, async via QtDBus so the window never waits on the file manager starting) -- Dolphin /
+Nautilus / Nemo / Thunar open the folder with the file(s) selected. If the call errors (nothing owns
+the name) or there's no session bus, each distinct containing folder is opened with
+`QDesktopServices.openUrl` instead. On a selection: "Open Location (N)", one request with every
+file. Greyed out when the file is missing. `tests/test_open_location.py` runs a private
+`dbus-daemon` + `dbus-monitor` to check the exact call and the fallback.
+
+**Clip indicator Style: Off** (Settings > Clip Capture > Clip Indicator > Style): no clapper or hands.
+`indicator/model.py`: a capture with style "off" starts straight in `circle_in` with `Indicator.wait
+= 1` (painted in `Style.wait_circle_color`, default `#5a5a5a`, darker than the processing gray),
+holds in `circle` until the save (`clap`, or a later `done`/`overlay` implying it), then the new
+`ring_save` state cross-fades the waiting colour into the processing colour over CIRCLE_CROSS with
+the usual pulse (the "pop"), then the normal circle -> cross -> overlay -> circle_out. A save that
+arrives before the 200 ms fade-in finishes waits for it. `fail` shakes the ring red
+(`circle_fail`) instead of launching a clapper. `Frame.circle_wait` (1 -> 0) drives the colour in
+`paint.py`. Config `ClipIndicatorSettings.wait_circle_color`, sent as `wait_circle_color`; the
+Settings group has a "Circle (saving)" swatch (enabled only for Off; the processing and overlay
+swatches already existed) and disables the clapper-only controls (enter/exit animation, processing
+mode, clapper opacity, clap sound) for Off. No clapper, so no clap noise: `_resolve_keyframe_sound`
+skips the clap sound for Off and the clip's usual sound plays. `tests/test_indicator_style_off.py`
+(the timeline on a fake clock, early save, done-without-clap, fail before/during the pop, the
+Clapper style unchanged, painted colours, the Settings controls, save + sent style, the sound).
+
+### Any user edit removes the "unedited" mark
 Request: any edit on a video (applying a filter, changing the name, etc.) should remove the
 "unedited" mark. `library.add_tag_to_video`, `remove_tag_from_video`, `rename_video` (title or
 description) and `set_favorite` take `user_edit=False`; with `user_edit=True`, and only when

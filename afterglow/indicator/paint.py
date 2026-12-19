@@ -153,6 +153,12 @@ class StackPainter:
             if not purple.isValid():
                 purple = QColor(draw.DEFAULT_OVERLAY_CIRCLE_COLOR)
             col = draw.mix(gray, purple, fr.circle_mix)
+            if getattr(fr, "circle_wait", 0.0) > 0:          # style "off": waiting for the save
+                wait = QColor(getattr(style, "wait_circle_color", "") or "")
+                if not wait.isValid():
+                    from . import DEFAULT_WAIT_CIRCLE_COLOR
+                    wait = QColor(DEFAULT_WAIT_CIRCLE_COLOR)
+                col = draw.mix(col, wait, fr.circle_wait)
             is_upload = getattr(style, "kind", "capture") == "upload"
             if is_upload:
                 col = QColor(getattr(style, "upload_color", "") or "#ff0033")

@@ -73,6 +73,9 @@ A clip counts as unedited until you change it: trimming, applying or removing a 
 editing its description or favouriting it all remove the unedited highlight (filters added
 automatically at capture don't). "Mark as Unedited" in the right-click menu brings it back.
 
+Right-click a clip > **Open Location** shows its file in the desktop's file manager, selected (several
+selected clips: all of them).
+
 Filter icons can be auto-cropped to a circle, hexagon or squircle (Settings > Filters, per filter), or
 all at once with "Crop All Filter Icons", which also gives each filter a background colour inside the
 shape (automatically the opposite of the icon's most common colour). Photos fill the shape; logos with
@@ -126,6 +129,11 @@ Settings > Clipping > Clip Indicator:
   the clap (`tools/hands_bake/`), so the hands interlock without passing through each other. Per clip type (the "Indicator" row of
   a clip option): colours for each part, a custom icon (on the board, or on the back of the glove) and a
   clap sound.
+- Style **Off** drops the clapper entirely: just the ring, from the moment the hotkey fires -- a darker gray
+  ring while OBS saves the clip, which pops into the processing colour once the save is done and then
+  behaves like the usual loading ring (overlay colour, pop as it finishes; a failed capture shakes it red).
+  All three ring colours (saving, processing, input overlay) are settings; the clap noise isn't used (the
+  clip's usual sound plays).
 - Rapid repeats stack, up to five visible, with a "+N" badge beyond that.
 - The clapper sits slightly tilted clockwise and bounces a little further clockwise when it claps.
 

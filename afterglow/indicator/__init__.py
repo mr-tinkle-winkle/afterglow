@@ -41,7 +41,11 @@ ANIMATION_LABELS = {
     "bow": "Bow",
 }
 
-STYLES = ("clapper", "hands")
+STYLES = ("clapper", "hands", "off")
+# "off": no clapper / hands at all -- just the ring, from the hotkey on: it shows in
+# DEFAULT_WAIT_CIRCLE_COLOR (darker gray) until OBS has saved the clip, pops, and carries on
+# like the usual loading ring (processing colour -> input-overlay colour -> pops away).
+DEFAULT_WAIT_CIRCLE_COLOR = "#5a5a5a"
 HANDS_FRONT = ("right", "left")      # which glove ends up in front in the clasp (Hands style)
 HANDS_LOOKS = ("retro", "cel")       # how the Hands are drawn: retro (cream, black ink, red cuffs) / cel-shaded
 DEFAULT_HANDS_LOOK = "retro"

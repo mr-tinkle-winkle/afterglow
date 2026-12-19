@@ -38,7 +38,7 @@ from .themed_dialogs import get_color, get_open_file_name
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg);;All Files (*)"
 SOUND_FILTER = "Audio Files (*.wav *.mp3 *.ogg *.flac);;All Files (*)"
-STYLE_LABELS = {"clapper": "Clapper", "hands": "Hands"}
+STYLE_LABELS = {"clapper": "Clapper", "hands": "Hands", "off": "Off (just the ring)"}
 PROCESSING_LABELS = {"circle": "Clapper leaves, a loading circle shows", "stay": "Clapper stays until it's done"}
 FRONT_LABELS = {"right": "Right hand in front", "left": "Left hand in front"}
 LOOK_LABELS = {"retro": "Retro (cream gloves, black ink)", "cel": "Cel-shaded (theme colours)"}
@@ -167,6 +167,11 @@ class ClipIndicatorGroup(CustomGroupBox):
         self.processing_combo = _combo(list(PROCESSING_LABELS.items()), ci.processing)
         form.addRow("While processing:", self.processing_combo)
 
+        from ..indicator import DEFAULT_WAIT_CIRCLE_COLOR
+        self.wait_swatch = ColorSwatch(getattr(ci, "wait_circle_color", "") or DEFAULT_WAIT_CIRCLE_COLOR,
+                                       "Style Off: the ring until OBS has saved the clip")
+        self.wait_row = self._with_reset(self.wait_swatch, DEFAULT_WAIT_CIRCLE_COLOR)
+        form.addRow("Circle (saving):", self.wait_row)
         self.circle_swatch = ColorSwatch(ci.circle_color, "Loading circle: processing the clip")
         form.addRow("Circle (processing):", self._with_reset(self.circle_swatch, draw.DEFAULT_CIRCLE_COLOR))
         self.overlay_swatch = ColorSwatch(ci.overlay_circle_color, "Loading circle: rendering the input overlay")
@@ -226,7 +231,8 @@ class ClipIndicatorGroup(CustomGroupBox):
         for sig in (self.style_combo.currentIndexChanged, self.anchor_picker.changed, self.pad_x_spin.valueChanged,
                     self.pad_y_spin.valueChanged, self.size_spin.valueChanged, self.enter_combo.currentIndexChanged,
                     self.exit_combo.currentIndexChanged, self.processing_combo.currentIndexChanged,
-                    self.circle_swatch.changed, self.overlay_swatch.changed, self.opacity_spin.valueChanged,
+                    self.circle_swatch.changed, self.overlay_swatch.changed, self.wait_swatch.changed,
+                    self.opacity_spin.valueChanged,
                     self.clapper_opacity_spin.valueChanged, self.pulse_check.toggled, self.front_combo.currentIndexChanged,
                     self.look_combo.currentIndexChanged):
             sig.connect(self._refresh)
@@ -289,8 +295,18 @@ class ClipIndicatorGroup(CustomGroupBox):
                   self.clapper_opacity_spin, self.pulse_check, self.clap_sound_edit, self.clap_sound_browse,
                   self.clap_sound_clear, self.clap_sound_play, self.screen_combo, self.test_btn):
             w.setEnabled(on)
-        self.front_combo.setEnabled(on and self.style_combo.currentData() == "hands")
-        self.look_combo.setEnabled(on and self.style_combo.currentData() == "hands")
+        style = self.style_combo.currentData()
+        self.front_combo.setEnabled(on and style == "hands")
+        self.look_combo.setEnabled(on and style == "hands")
+        # Style Off: no clapper -- its animations, opacity, processing mode and clap noise don't apply;
+        # the "saving" ring colour only exists there
+        for w in (self.enter_combo, self.exit_combo, self.processing_combo, self.clapper_opacity_spin,
+                  self.clap_sound_edit, self.clap_sound_browse, self.clap_sound_clear, self.clap_sound_play):
+            w.setEnabled(on and style != "off")
+        self.wait_swatch.setEnabled(on and style == "off")
+        for w in self.wait_row.findChildren(CustomButton):
+            w.setEnabled(on and style == "off")
+        self.size_spin.setToolTip("The ring is 30% of this" if style == "off" else "The clapper's width")
         if on:
             self._sync_padding_enabled()
         else:
@@ -323,6 +339,7 @@ class ClipIndicatorGroup(CustomGroupBox):
             "enter": self.enter_combo.currentData(), "exit": self.exit_combo.currentData(),
             "mode": self.processing_combo.currentData(),
             "circle_color": self.circle_swatch.color(), "overlay_circle_color": self.overlay_swatch.color(),
+            "wait_circle_color": self.wait_swatch.color(),
             "circle_opacity": self.opacity_spin.value() / 100.0,
             "opacity": self.clapper_opacity_spin.value() / 100.0,
             "pulse": self.pulse_check.isChecked(),
@@ -341,6 +358,7 @@ class ClipIndicatorGroup(CustomGroupBox):
         ci.enter_animation, ci.exit_animation = d["enter"], d["exit"]
         ci.processing = d["mode"]
         ci.circle_color, ci.overlay_circle_color = d["circle_color"], d["overlay_circle_color"]
+        ci.wait_circle_color = d["wait_circle_color"]
         ci.circle_opacity = d["circle_opacity"]
         ci.clapper_opacity = d["opacity"]
         ci.ring_pulse = d["pulse"]
@@ -373,7 +391,7 @@ class ClipIndicatorGroup(CustomGroupBox):
             for delay, event in steps:
                 time.sleep(delay)
                 send({"id": cid, "event": event})
-                if event == "clap" and sound:
+                if event == "clap" and sound and style["style"] != "off":
                     try:
                         from ..clips import play_sound
                         from ..indicator import HANDS_CONTACT_MS

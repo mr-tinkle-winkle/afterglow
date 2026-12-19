@@ -101,6 +101,7 @@ def build_style(settings, clip_cfg=None, screen_hint: "dict | None" = None) -> d
         "mode": ci.processing,
         "circle_color": ci.circle_color,
         "overlay_circle_color": ci.overlay_circle_color,
+        "wait_circle_color": getattr(ci, "wait_circle_color", ""),
         "circle_opacity": ci.circle_opacity,
         "opacity": ci.clapper_opacity,
         "pulse": ci.ring_pulse,

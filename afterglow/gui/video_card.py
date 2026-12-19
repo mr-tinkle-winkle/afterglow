@@ -1253,6 +1253,10 @@ class VideoCard(QWidget):
         menu.addAction(edited_action)
 
         copy_action = menu.addAction(f"Copy{count_suffix}")
+        # the file(s) in the desktop's file manager, selected (gui/open_location.py)
+        location_paths = [v.path for v in target_videos if v.path and Path(v.path).exists()]
+        location_action = menu.addAction("Open Location" + (f" ({len(location_paths)})" if multi else ""))
+        location_action.setEnabled(bool(location_paths))
         delete_action = menu.addAction(f"Delete{count_suffix}")
 
         self.context_menu_opened.emit()
@@ -1280,6 +1284,9 @@ class VideoCard(QWidget):
                 uq.upload_queue().show_job(job)
         elif chosen == copy_action:
             self._bulk_copy_to_clipboard(target_ids)
+        elif chosen == location_action:
+            from .open_location import show_in_file_manager
+            show_in_file_manager(location_paths)
         elif chosen == delete_action:
             self._bulk_delete(target_ids)
 
@@ -1306,6 +1313,12 @@ class VideoCard(QWidget):
         all_fav = all(v.favorite for v in videos)
         fav_a = menu.addAction("Unfavorite" if all_fav else "Favorite")
         filters_a = menu.addAction("Filters..." + suffix)
+        # only clips whose local file is still there
+        location_paths = [v.path for v in videos
+                          if not getattr(v, "local_deleted", False) and v.path and Path(v.path).exists()]
+        location_a = None
+        if location_paths:
+            location_a = menu.addAction("Open Location" + (f" ({len(location_paths)})" if multi else ""))
         menu.addSeparator()
         del_a = menu.addAction("Delete from YouTube" + suffix)
         rm_a = menu.addAction("Remove from afterglow" + suffix)
@@ -1331,6 +1344,9 @@ class VideoCard(QWidget):
             ua.copy_links(videos)
         elif chosen == fav_a:
             self._bulk_set_favorite(target_ids, not all_fav)
+        elif location_a is not None and chosen == location_a:
+            from .open_location import show_in_file_manager
+            show_in_file_manager(location_paths)
         elif chosen == del_a:
             if ua.delete_from_youtube(videos, self):
                 self.tags_changed.emit()

@@ -17,9 +17,16 @@ Per-capture states
   overlay     purple circle
   circle_out  the circle fades out (done / overlay_done)
   circle_fail the circle flashes red, shakes and fades (overlay_fail -- the clip itself is safe)
+  ring_save   style "off" only: the waiting ring (darker gray) turns to the processing colour
+              with a pop as OBS confirms the save
   popin       the clapper pops back in at the circle's spot (so it can be launched)
   fail        launched into the air, falls off the screen
   gone        finished; removed from the stack
+
+Style "off" (no clapper): ``start`` puts the ring straight into circle_in in the waiting colour
+(Style.wait_circle_color); it waits there for the save (``clap``), then ring_save, then the usual
+circle -> cross -> overlay -> circle_out. A ``fail`` shakes the ring red (circle_fail) -- there is
+no clapper to launch.
 
 Uploads (YouTube, sent by the GUI) are a separate kind of item: ``upload_start`` puts a red circle
 straight into circle_in (no clapper), ``upload_progress`` keeps it alive, ``upload_done`` fades it
@@ -35,7 +42,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import (ANCHORS, DEFAULT_ANCHOR, ENTER_ANIMATIONS, EXIT_ANIMATIONS, MAX_VISIBLE, PROCESSING_MODES,
-               SCREEN_MODES, STYLES, WATCHDOG, HANDS_FRONT, HANDS_LOOKS, DEFAULT_HANDS_LOOK, DEFAULT_UPLOAD_COLOR)
+               SCREEN_MODES, STYLES, WATCHDOG, HANDS_FRONT, HANDS_LOOKS, DEFAULT_HANDS_LOOK, DEFAULT_UPLOAD_COLOR,
+               DEFAULT_WAIT_CIRCLE_COLOR)
 from . import draw
 
 CIRCLE_FADE_IN = 0.200
@@ -47,10 +55,10 @@ POP_IN = draw.duration_ms("enter", "pop") / 1000.0
 FAIL_TIME = draw.duration_ms("fail", "fail") / 1000.0
 
 CLAPPER_STATES = ("enter", "hold", "clap", "stay", "leave", "popin", "fail")
-CIRCLE_STATES = ("circle_in", "circle", "cross", "overlay", "circle_out", "circle_fail")
+CIRCLE_STATES = ("circle_in", "circle", "cross", "overlay", "circle_out", "circle_fail", "ring_save")
 # while processing: the element showing it (the loading circle, or the item in "stay" mode) can be
 # clicked to toggle the processing throttle's bypass
-PROCESSING_STATES = ("circle_in", "circle", "cross", "overlay", "stay")
+PROCESSING_STATES = ("circle_in", "circle", "cross", "overlay", "stay", "ring_save")
 LIVE_STATES = CLAPPER_STATES + CIRCLE_STATES
 
 
@@ -69,6 +77,7 @@ class Style:
     mode: str = "circle"
     circle_color: str = draw.DEFAULT_CIRCLE_COLOR
     overlay_circle_color: str = draw.DEFAULT_OVERLAY_CIRCLE_COLOR
+    wait_circle_color: str = DEFAULT_WAIT_CIRCLE_COLOR   # style "off": the ring until OBS has saved the clip
     circle_opacity: float = 0.55
     opacity: float = 1.0                     # the clapper's own opacity
     pulse: bool = True                       # the ring pulses when a stage completes
@@ -97,6 +106,7 @@ class Style:
         s.mode = d.get("mode") if d.get("mode") in PROCESSING_MODES else "circle"
         s.circle_color = str(d.get("circle_color") or draw.DEFAULT_CIRCLE_COLOR)
         s.overlay_circle_color = str(d.get("overlay_circle_color") or draw.DEFAULT_OVERLAY_CIRCLE_COLOR)
+        s.wait_circle_color = str(d.get("wait_circle_color") or DEFAULT_WAIT_CIRCLE_COLOR)
         s.circle_opacity = min(1.0, max(0.05, float(d.get("circle_opacity", 0.55))))
         s.opacity = min(1.0, max(0.05, float(d.get("opacity", 1.0))))
         s.pulse = bool(d.get("pulse", True))
@@ -123,6 +133,7 @@ class Frame:
     circle_alpha: float = 0.0
     circle_angle: float = 0.0
     circle_mix: float = 0.0                    # 0 = gray ... 1 = purple
+    circle_wait: float = 0.0                   # style "off": 1 = the waiting colour (before the save) ... 0
     circle_dx: float = 0.0
     circle_red: float = 0.0
     circle_pulse: float = -1.0                 # 0..1 while the ring is pulsing (a stage just completed), else -1
@@ -144,6 +155,7 @@ class Indicator:
         self.slot_from = self.slot_to = 0.0
         self.slot_t0 = now
         self.mix = 0.0                   # gray -> purple, remembered for the fade-out
+        self.wait = 0.0                  # style "off": 1 while the ring waits for the save
         self.circle_alpha_start = 1.0    # alpha the circle had when it started fading out
         self.pulse_t0 = -1.0             # when the ring's last pulse began (a stage completed), -1 = never
         self.clap_t0 = -1.0              # when the clap state began, -1 = not yet
@@ -257,7 +269,7 @@ class Model:
             ind.clap_t0 = t0
         # the ring pulses as each stage completes: it arrives (the clip is saved), turns purple (the
         # clip is in the library, the overlay renders), and bursts as it leaves (everything done)
-        if ind.style.pulse and state in ("circle_in", "cross", "circle_out"):
+        if ind.style.pulse and state in ("circle_in", "cross", "circle_out", "ring_save"):
             ind.pulse_t0 = t0
 
     def _advance(self, ind: Indicator, now: float) -> None:
@@ -318,8 +330,35 @@ class Model:
                     ind.mix = 0.0
                     self._go(ind, "circle_in", end)
                 return True
+        elif s == "ring_save":
+            if "fail" in f:
+                self._go(ind, "circle_fail", max(ind.t0, f["fail"]))
+                return True
+            if el >= CIRCLE_CROSS:
+                ind.wait = 0.0
+                self._go(ind, "circle", ind.t0 + CIRCLE_CROSS)
+                return True
         elif s in ("circle_in", "circle", "cross", "overlay"):
             alpha_now = self._circle_alpha(ind, now)
+            if st.style == "off" and st.kind != "upload":
+                if "fail" in f:                          # no clapper to launch: the ring shakes red
+                    self._go(ind, "circle_fail", max(ind.t0, f["fail"]))
+                    return True
+                if ind.wait > 0:
+                    for name in ("clap", "done", "overlay"):     # saved (a later event implies it)
+                        if name in f:
+                            f.setdefault("clap", f[name])
+                            t = max(ind.t0 + (CIRCLE_FADE_IN if s == "circle_in" else 0.0), f["clap"])
+                            if s == "circle_in" and now < t:
+                                break                    # let it finish fading in first
+                            if s == "circle_in":
+                                self._go(ind, "circle", ind.t0 + CIRCLE_FADE_IN)
+                            self._go(ind, "ring_save", t)
+                            return True
+                    if s == "circle_in" and el >= CIRCLE_FADE_IN:
+                        self._go(ind, "circle", ind.t0 + CIRCLE_FADE_IN)
+                        return True
+                    return False                         # waiting for the save
             if "upload_fail" in f:                       # an upload circle shakes and fades (no clapper to launch)
                 self._go(ind, "circle_fail", max(ind.t0, f["upload_fail"]))
                 return True
@@ -397,6 +436,9 @@ class Model:
                 if ind.style.kind == "upload":
                     ind.mix = 0.0
                     self._go(ind, "circle_in", now)      # no clapper: the red circle fades straight in
+                elif ind.style.style == "off":
+                    ind.mix, ind.wait = 0.0, 1.0
+                    self._go(ind, "circle_in", now)      # no clapper: the waiting ring fades straight in
                 else:
                     self._go(ind, "enter", now)
                 ind.slot_from = ind.slot_to = float(shown)       # a new one enters straight into its slot
@@ -416,7 +458,7 @@ class Model:
         s = ind.state
         if s == "circle_in":
             return draw.clamp01(el / CIRCLE_FADE_IN)
-        if s in ("circle", "cross", "overlay"):
+        if s in ("circle", "cross", "overlay", "ring_save"):
             return 1.0
         if s == "circle_out":
             return getattr(ind, "circle_alpha_start", 1.0) * (1.0 - draw.ease_in_quad(el / CIRCLE_FADE_OUT))
@@ -461,6 +503,10 @@ class Model:
                 fr.circle_mix = 1.0
             else:
                 fr.circle_mix = ind.mix
+            if s == "ring_save":
+                fr.circle_wait = 1.0 - draw.ease_in_out(draw.clamp01(el / CIRCLE_CROSS))
+            else:
+                fr.circle_wait = ind.wait
             if s == "circle_fail":
                 fr.circle_dx, fr.circle_red, _ = draw.circle_fail(el / CIRCLE_FAIL)
             elif ind.pulse_t0 >= 0 and 0 <= now - ind.pulse_t0 < draw.PULSE_SECONDS:
