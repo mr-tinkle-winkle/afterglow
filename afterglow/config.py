@@ -146,6 +146,8 @@ class FriendsSettings:
     avatar: str = ""                 # the picture you chose (png / jpg / gif...), copied into your folder
     share_clips: bool = True         # put your edited clips in your folder
     backup: bool = True              # keep a backup of your settings + library in <folder>/backup
+    # Every new clip gets the "Exclude from Friends" filter (remove it from a clip to share it)
+    exclude_by_default: bool = False
 
 
 @dataclass
@@ -439,6 +441,8 @@ class AppSettings:
     # (after a rule's folder was changed or the rule removed) are moved to where
     # their filters now say -- see storage.managed_dirs().
     storage_known_dirs: list[str] = field(default_factory=list)
+    # Settings > Advanced > Clear Edit Backups: clips with any of these filters keep theirs
+    clear_backups_keep_filters: list[str] = field(default_factory=list)
     card_info: CardInfoSettings = field(default_factory=CardInfoSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
     friends: FriendsSettings = field(default_factory=FriendsSettings)

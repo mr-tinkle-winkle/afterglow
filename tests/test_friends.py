@@ -111,6 +111,30 @@ check(json.loads((me / "library.json").read_text())["clips"] == [] and not list(
 library.mark_as_edited(ed.id)
 friends.publish(s)
 
+# ---- "Exclude from Friends"
+check(any(t == friends.EXCLUDE_TAG for t in library.all_known_tags()), "the Exclude from Friends filter exists")
+was_edited = library.get_video(plain.id).has_edit
+library.add_tag_to_video(ed.id, friends.EXCLUDE_TAG, user_edit=True)
+friends.publish(s)
+lib_x = json.loads((me / "library.json").read_text())
+check(lib_x["clips"] == [] and friends.EXCLUDE_TAG not in lib_x["filters"],
+      "a clip with Exclude from Friends isn't shared (and the filter itself isn't handed out)")
+library.add_tag_to_video(plain.id, friends.EXCLUDE_TAG, user_edit=True)
+check(library.get_video(plain.id).has_edit == was_edited, "adding it isn't an edit (Unedited stays)")
+library.remove_tag_from_video(plain.id, friends.EXCLUDE_TAG, user_edit=True)
+library.remove_tag_from_video(ed.id, friends.EXCLUDE_TAG, user_edit=True)
+s.friends.exclude_by_default = True; config.save(s)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1",
+                "-c:v", "libx264", "-preset", "ultrafast", str(CLIPS / "new three.mp4")], check=True)
+library.scan_and_ingest_new_videos()
+new3 = next(v for v in library.list_videos() if v.title == "new three")
+check(friends.EXCLUDE_TAG in new3.tags and not new3.has_edit,
+      "Exclude New Clips by Default: a new clip starts with the filter (and stays unedited)")
+check(friends.EXCLUDE_TAG not in library.get_video(ed.id).tags, "...existing clips are untouched")
+library.delete_video(new3.id) if hasattr(library, "delete_video") else None
+s.friends.exclude_by_default = False; config.save(s)
+friends.publish(s)
+
 # ---- a friend: someone else's folder (a copy of Alex's, as "Sam")
 check(friends.list_friends(s) == [] and not friends.has_friends(s), "you aren't your own friend")
 sam = SHARED / "sam-abcde"

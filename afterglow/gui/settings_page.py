@@ -183,6 +183,7 @@ class SettingsPage(QWidget):
         advanced_layout.addWidget(self._build_reset_group())
         advanced_layout.addWidget(self._build_import_export_group())
         advanced_layout.addWidget(self._build_performance_group())
+        advanced_layout.addWidget(self._build_backups_group())
         advanced_layout.addWidget(build_restore_group(self))
         advanced_layout.addStretch(1)
         _add_settings_tab("Advanced", advanced_page)
@@ -449,6 +450,30 @@ class SettingsPage(QWidget):
         return group
 
     # ------------------------------------------------------------ appearance group
+
+    def _build_backups_group(self):
+        """Settings > Advanced > Edit Backups: Clear Edit Backups (gui/clear_backups.py)."""
+        from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QLabel
+        group = CustomGroupBox("Edit Backups")
+        lay = group.make_layout(QVBoxLayout)
+        note = QLabel("Every edited clip keeps its original in Edit Backups (for Undo Edits). Clear them "
+                      "to free space; you choose filters whose clips keep theirs.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        row = QHBoxLayout()
+        self.clear_backups_btn = CustomButton("Clear Edit Backups…")
+        self.clear_backups_btn.setProperty("_ag_no_autosave", True)
+        self.clear_backups_btn.clicked.connect(self._clear_edit_backups)
+        row.addWidget(self.clear_backups_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+        return group
+
+    def _clear_edit_backups(self) -> None:
+        from .clear_backups import clear_edit_backups
+        if clear_edit_backups(self) is not None:
+            self._settings.clear_backups_keep_filters = list(
+                config_module.load_readonly().clear_backups_keep_filters)
 
     def _edit_sidebar_buttons(self) -> None:
         """Settings > Appearance > Edit Sidebar Buttons (gui/sidebar_layout.py): saved

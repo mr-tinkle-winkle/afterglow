@@ -71,6 +71,12 @@ class FriendsSettingsPage(QWidget):
                                     "project and thumbnail. The Edit Backups original stays here.")
         form.addRow("Share Edited Clips:", self.share_check)
 
+        self.exclude_check = CustomCheckBox()
+        self.exclude_check.setChecked(f.exclude_by_default)
+        self.exclude_check.setToolTip("Every new clip gets the \"Exclude from Friends\" filter. Clips with "
+                                      "that filter are never shared; remove it from a clip to share it.")
+        form.addRow("Exclude New Clips by Default:", self.exclude_check)
+
         self.backup_check = CustomCheckBox()
         self.backup_check.setChecked(f.backup)
         self.backup_check.setToolTip("Keep a backup of your settings, library and filter icons in the "
@@ -135,7 +141,8 @@ class FriendsSettingsPage(QWidget):
 
     def save_into(self, settings: "config_module.AppSettings") -> None:
         f = settings.friends
-        before = (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup)
+        before = (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup, f.exclude_by_default)
+        f.exclude_by_default = self.exclude_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()
         f.description = self.desc_edit.text().strip()
@@ -144,7 +151,12 @@ class FriendsSettingsPage(QWidget):
         f.backup = self.backup_check.isChecked()
         if f.folder:
             friends_mod.ensure_identity(settings)
-        if (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup) != before:
+        if f.folder or f.exclude_by_default:
+            try:
+                friends_mod.ensure_exclude_filter()
+            except Exception:  # noqa: BLE001
+                pass
+        if (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup, f.exclude_by_default) != before:
             from .friends_page import sync
             sync().schedule(1500)
 

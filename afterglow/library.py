@@ -181,8 +181,21 @@ def add_video(path: Path, title: str, description: str = "",
             (path.name, str(path), title, description, duration, now, clip_config_id),
         )
         video_id = cur.lastrowid
+        tags = []
+        try:
+            fs = config.load_readonly().friends
+            if fs.exclude_by_default:
+                # Settings > Friends "Exclude New Clips by Default": the clip starts
+                # with the "Exclude from Friends" filter (not a user edit)
+                from .friends import EXCLUDE_TAG
+                conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (EXCLUDE_TAG,))
+                tid = conn.execute("SELECT id FROM tags WHERE name = ?", (EXCLUDE_TAG,)).fetchone()["id"]
+                conn.execute("INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)", (video_id, tid))
+                tags = [EXCLUDE_TAG]
+        except Exception:  # noqa: BLE001 -- never cost a clip over a filter
+            pass
         row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
-        return _row_to_video(row, [])
+        return _row_to_video(row, tags)
 
 
 def _free_path_of_uploaded_record(conn: sqlite3.Connection, path: Path) -> None:
@@ -389,6 +402,9 @@ def write_library_manifest() -> None:
 # (has_edit = 1) in the same transaction. Automatic changes (Auto Add Filter at
 # capture, a Storage Filter folder's filter on scan, an export copying its
 # source's filters) pass nothing and leave the mark alone.
+_EXCLUDE_TAG_LC = "exclude from friends"      # friends.EXCLUDE_TAG: adding / removing it isn't an edit
+
+
 def _mark_user_edit(conn, video_id: int) -> None:
     conn.execute("UPDATE videos SET has_edit = 1 WHERE id = ? AND has_edit = 0", (video_id,))
 
@@ -1001,7 +1017,7 @@ def add_tag_to_video(video_id: int, tag_name: str, user_edit: bool = False) -> N
         changed = cur.rowcount > 0
         if changed:
             conn.execute("UPDATE tags SET last_used_at = ? WHERE id = ?", (time.time(), tag_id))
-            if user_edit:
+            if user_edit and tag_name.lower() != _EXCLUDE_TAG_LC:   # sharing isn't editing
                 _mark_user_edit(conn, video_id)
     write_library_manifest()
     if changed:
@@ -1034,7 +1050,7 @@ def remove_tag_from_video(video_id: int, tag_name: str, user_edit: bool = False)
             (video_id, tag_name),
         )
         changed = cur.rowcount > 0
-        if changed and user_edit:
+        if changed and user_edit and tag_name.lower() != _EXCLUDE_TAG_LC:
             _mark_user_edit(conn, video_id)
     write_library_manifest()
     if changed:
@@ -1183,6 +1199,53 @@ def clear_edit_backup(video_id: int) -> Video:
     with db.get_conn() as conn:
         conn.execute("UPDATE videos SET backup_path = NULL WHERE id = ?", (video_id,))
     return get_video(video_id)
+
+
+def edit_backups_summary(keep_filters=()) -> dict:
+    """What Clear Edit Backups would do: {"count", "bytes"} it would free, and
+    {"kept", "kept_bytes"} for clips kept by one of `keep_filters`."""
+    keep = {t.lower() for t in keep_filters}
+    out = {"count": 0, "bytes": 0, "kept": 0, "kept_bytes": 0}
+    for v in list_videos():
+        if not (v.has_edit and v.backup_path):
+            continue
+        try:
+            size = os.stat(v.backup_path).st_size
+        except OSError:
+            continue
+        if keep and any(t.lower() in keep for t in v.tags):
+            out["kept"] += 1
+            out["kept_bytes"] += size
+        else:
+            out["count"] += 1
+            out["bytes"] += size
+    return out
+
+
+def clear_edit_backups(keep_filters=()) -> dict:
+    """Settings > Advanced > Clear Edit Backups: deletes every edited clip's
+    pre-edit copy (and its overlay copy and Editor project, which render from
+    it) -- the edits stay, Undo Edits goes -- except for clips with one of
+    `keep_filters`. Returns {"count", "bytes"} freed."""
+    keep = {t.lower() for t in keep_filters}
+    freed = {"count": 0, "bytes": 0, "failed": 0}
+    for v in list_videos():
+        if not (v.has_edit and v.backup_path):
+            continue
+        if keep and any(t.lower() in keep for t in v.tags):
+            continue
+        try:
+            size = os.stat(v.backup_path).st_size
+        except OSError:
+            size = 0
+        try:
+            clear_edit_backup(v.id)
+        except Exception:  # noqa: BLE001 -- one failure doesn't stop the rest
+            freed["failed"] += 1
+            continue
+        freed["count"] += 1
+        freed["bytes"] += size
+    return freed
 
 
 # ---------------------------------------------------------------- YouTube upload records

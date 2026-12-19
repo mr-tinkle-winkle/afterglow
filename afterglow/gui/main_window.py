@@ -272,6 +272,12 @@ class MainWindow(QMainWindow):
         from . import friends_page
         from .. import friends as friends_mod
         self.friends_nav_btn.setVisible(friends_mod.has_friends())
+        fs = config_module.load_readonly().friends
+        if fs.folder or fs.exclude_by_default:
+            try:
+                friends_mod.ensure_exclude_filter()      # "Exclude from Friends" in every filters menu
+            except Exception:  # noqa: BLE001
+                pass
         self._friends_timer = QTimer(self)
         self._friends_timer.setInterval(20000)       # a friend's folder appearing (Syncthing) shows the button
         self._friends_timer.timeout.connect(self._check_friends)

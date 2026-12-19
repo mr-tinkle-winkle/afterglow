@@ -48,6 +48,20 @@ BACKUP_DIR_NAME = "backup"
 PROFILE = "profile.json"
 LIBRARY = "library.json"
 _SKIP_DIRS = {BACKUP_DIR_NAME, ".stfolder", ".stversions", ".stignore"}
+# A clip with this filter is never put in your Friends folder (Settings > Friends
+# "Exclude New Clips by Default" gives it to every new clip).
+EXCLUDE_TAG = "Exclude from Friends"
+
+
+def ensure_exclude_filter() -> None:
+    """The "Exclude from Friends" filter exists, so it's in every filters menu."""
+    from . import library
+    if EXCLUDE_TAG.lower() not in {t.lower() for t in library.all_known_tags()}:
+        library.create_tag(EXCLUDE_TAG)
+
+
+def is_excluded(video) -> bool:
+    return any(t.lower() == EXCLUDE_TAG.lower() for t in getattr(video, "tags", ()) or ())
 _publish_lock = threading.Lock()
 
 
@@ -196,8 +210,9 @@ def publish(settings=None) -> "dict | None":
 
         # ---- clips
         videos = library.list_videos()
-        shared = [v for v in videos if v.has_edit and v.has_local_file and Path(v.path).exists()] \
-            if s.friends.share_clips else []
+        ensure_exclude_filter()
+        shared = [v for v in videos if v.has_edit and v.has_local_file and Path(v.path).exists()
+                  and not is_excluded(v)] if s.friends.share_clips else []
         keep_clips, keep_thumbs, keep_projects = set(), set(), set()
         entries = []
         from .nle import store as nle_store
@@ -252,6 +267,8 @@ def publish(settings=None) -> "dict | None":
         category_of = {t: c for c, ts in grouped.items() for t in ts}
         filters, keep_icons = {}, set()
         for tag in library.all_known_tags():
+            if tag.lower() == EXCLUDE_TAG.lower():
+                continue                 # yours, not something to hand to friends
             icon_rel = ""
             ip = icons.get(tag)
             if ip and Path(ip).is_file():
