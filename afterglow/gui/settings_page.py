@@ -1095,6 +1095,15 @@ class SettingsPage(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
 
+        self.preload_pages_checkbox = CustomCheckBox("Preload Pages")
+        self.preload_pages_checkbox.setChecked(self._settings.preload_pages)
+        self.preload_pages_checkbox.setToolTip(
+            "While afterglow sits idle, build the Settings, Editor and Friends pages in the "
+            "background (one at a time) so they open instantly. Off: each is built the first "
+            "time you open it.")
+        self.preload_pages_checkbox.toggled.connect(self._save)
+        layout.addWidget(self.preload_pages_checkbox)
+
         self.auto_copy_mp4_checkbox = CustomCheckBox("Auto Copy as MP4")
         self.auto_copy_mp4_checkbox.setChecked(self._settings.auto_copy_as_mp4)
         self.auto_copy_mp4_checkbox.toggled.connect(self._save)
@@ -1275,6 +1284,7 @@ class SettingsPage(QWidget):
         self._settings.error_sounds = dict(self._pending_error_sounds)
         self._settings.default_error_sound_path = self._pending_default_error_sound
         self._settings.offload_library_scan_to_daemon = self.offload_scan_checkbox.isChecked()
+        self._settings.preload_pages = self.preload_pages_checkbox.isChecked()
         self._settings.auto_copy_as_mp4 = self.auto_copy_mp4_checkbox.isChecked()
         self._settings.processing_throttle = self.throttle_combo.currentData() or "off"
 

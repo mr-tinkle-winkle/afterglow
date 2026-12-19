@@ -443,6 +443,9 @@ class AppSettings:
     storage_known_dirs: list[str] = field(default_factory=list)
     # Settings > Advanced > Clear Edit Backups: clips with any of these filters keep theirs
     clear_backups_keep_filters: list[str] = field(default_factory=list)
+    # Build Settings / Editor / Friends in the background while afterglow sits idle,
+    # so they open instantly (Settings > Advanced > Performance > Preload Pages)
+    preload_pages: bool = True
     card_info: CardInfoSettings = field(default_factory=CardInfoSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
     friends: FriendsSettings = field(default_factory=FriendsSettings)

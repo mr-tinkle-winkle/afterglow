@@ -211,10 +211,11 @@ class MainWindow(QMainWindow):
 
         # Insertion order must match _SETTINGS_INDEX / _LIBRARY_INDEX /
         # _EDITOR_INDEX above.
-        self.stack.addWidget(QWidget())
+        from .loading_page import LoadingPage
+        self.stack.addWidget(LoadingPage("Settings"))
         self.stack.addWidget(self.library_page)
-        self.stack.addWidget(QWidget())
-        self.stack.addWidget(QWidget())        # Friends (built on first use)
+        self.stack.addWidget(LoadingPage("Editor"))
+        self.stack.addWidget(LoadingPage("Friends"))        # Friends (built on first use)
         self._friends_page = None
 
         # Double-click / context-menu "Edit" in the Library routes here to
@@ -244,6 +245,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(1500, self._preload_page_modules)
         QTimer.singleShot(2500, self._auto_keyframe_interval)
         self._setup_friends()
+        self._setup_preload()
 
     # ------------------------------------------------------------ sidebar / friends
 
@@ -329,6 +331,62 @@ class MainWindow(QMainWindow):
         def run():
             obs_profile.auto_apply(on_changed=_notify)
         threading.Thread(target=run, name="afterglow-keyint", daemon=True).start()
+
+    # ---- background preloading (Settings > Advanced > Performance > Preload Pages)
+
+    def _setup_preload(self) -> None:
+        """While the window sits idle, build the pages not built yet, one per
+        idle second: Settings, the Editor, Friends (when there are friends).
+        Idle = the pointer hasn't moved since the last check (or afterglow isn't
+        the active window), no previewer open, the Library not mid-refresh."""
+        self._preload_timer = QTimer(self)
+        self._preload_timer.setInterval(1000)
+        self._preload_timer.timeout.connect(self._preload_tick)
+        self._preload_cursor = None
+        if config_module.load_readonly().preload_pages:
+            QTimer.singleShot(3000, self._start_preload)
+
+    def _start_preload(self) -> None:
+        from PySide6.QtGui import QCursor
+        self._preload_cursor = QCursor.pos()
+        self._preload_timer.start()
+
+    def _preload_pending(self) -> list:
+        out = []
+        if self._settings_page is None:
+            out.append("settings_page")
+        if self._editor_page is None:
+            out.append("editor_page")
+        if self._friends_page is None and self.friends_nav_btn.isVisible():
+            out.append("friends_page")
+        return out
+
+    def _preload_tick(self) -> None:
+        if not config_module.load_readonly().preload_pages:
+            self._preload_timer.stop()
+            return
+        pending = self._preload_pending()
+        if not pending:
+            if not self.friends_nav_btn.isVisible():
+                self._preload_timer.setInterval(20000)      # Friends may appear later
+                return
+            self._preload_timer.stop()
+            return
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QApplication
+        pos = QCursor.pos()
+        moved = pos != self._preload_cursor
+        self._preload_cursor = pos
+        active = self.isActiveWindow()
+        if active and (moved or QApplication.mouseButtons() != Qt.NoButton):
+            return
+        if self._preview_overlay is not None:
+            return
+        tab = self.library_page.local_tab
+        if getattr(tab, "_refresh_in_progress", False) or getattr(tab, "_refresh_pending", False):
+            return
+        self._preload_timer.setInterval(1000)
+        getattr(self, pending[0])          # builds it, hidden, in its slot
 
     def _preload_page_modules(self) -> None:
         if self._settings_page is not None and self._editor_page is not None:
@@ -599,11 +657,23 @@ class MainWindow(QMainWindow):
             # (A page built just now is already current; only an existing one needs it.)
             if self._settings_page is not None:
                 QTimer.singleShot(0, self._settings_page.refresh_dynamic_lists)
-            self.settings_page          # built on first use
-        elif index == _EDITOR_INDEX:
-            self.editor_page            # built on first use
-        elif index == _FRIENDS_INDEX:
-            self.friends_page           # built on first use
+        # A page not built yet (Settings ~300 ms, the Editor ~100-200 ms): switch to
+        # its loading stand-in NOW, and build the page once that is on screen --
+        # the click answers at once instead of after the build.
+        builder = {_SETTINGS_INDEX: ("_settings_page", "settings_page"),
+                   _EDITOR_INDEX: ("_editor_page", "editor_page"),
+                   _FRIENDS_INDEX: ("_friends_page", "friends_page")}.get(index)
+        if builder is not None and getattr(self, builder[0]) is None:
+            stand_in = self.stack.widget(index)
+            from .loading_page import LoadingPage
+            if isinstance(stand_in, LoadingPage) and not getattr(stand_in, "_build_hooked", False):
+                stand_in._build_hooked = True
+                attr = builder[1]
+                stand_in.first_painted.connect(lambda a=attr: QTimer.singleShot(0, lambda: getattr(self, a)))
+                if stand_in._painted:            # painted before (preloading was interrupted)
+                    QTimer.singleShot(0, lambda a=attr: getattr(self, a))
+            elif not isinstance(stand_in, LoadingPage):
+                getattr(self, builder[1])
 
         crossfade_to_index(self.stack, index)
         # Switching TO Library does refresh it (this is what picks up clips
