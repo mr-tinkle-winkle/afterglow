@@ -608,8 +608,12 @@ class MainWindow(QMainWindow):
         # refresh itself is time-sliced and coalesced, so spam clicks
         # never stack up rebuilds. (An older comment here claimed this
         # refresh had been removed; it hadn't been.)
+        # After the fade (200 ms), not at 0: a refresh scans the clips folder
+        # and compares every card -- ~15 ms that used to land before the
+        # first frame of the switch (measured: the Library appeared ~70 ms
+        # after the click, ~45 ms of it this and the fade's first frame).
         if index == _LIBRARY_INDEX:
-            QTimer.singleShot(0, self.library_page.refresh)
+            QTimer.singleShot(230, self.library_page.refresh)
 
     def _open_in_editor(self, video_id: int) -> None:
         self.editor_page.load_video(video_id)
