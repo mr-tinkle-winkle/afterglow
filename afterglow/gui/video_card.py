@@ -1601,9 +1601,8 @@ class VideoCard(QWidget):
         if missing:
             show_message(self, "Copy Failed", "File(s) not found:\n" + "\n".join(missing))
         if urls:
-            mime = QMimeData()
-            mime.setUrls(urls)
-            QApplication.clipboard().setMimeData(mime)
+            from .copy_actions import set_clipboard_files
+            set_clipboard_files([u.toLocalFile() for u in urls])
 
     @staticmethod
     def _resolve_copy_path(path: Path, auto_mp4: bool) -> Path:
@@ -1669,9 +1668,8 @@ class VideoCard(QWidget):
         if not path.exists():
             show_message(self, "Copy Failed", f"File not found: {path}")
             return
-        mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(path))])
-        QApplication.clipboard().setMimeData(mime)
+        from .copy_actions import set_clipboard_files
+        set_clipboard_files([path])
 
     def _rename(self) -> None:
         """Triggered by the context menu's Rename action -- edits the

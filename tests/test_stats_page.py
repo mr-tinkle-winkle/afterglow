@@ -86,6 +86,10 @@ check(st.longest_id == vids["clip4.mp4"].id and st.shortest_id == vids["clip5.mp
 check(abs(st.total_length_sec - sum(LENGTHS)) < 0.5, f"total length {st.total_length_sec:.1f}s")
 check(st.total_size_bytes == sum(os.path.getsize(CLIPS / f"clip{i}.mp4") for i in range(6)), "total size on disk")
 check(st.largest_id == max(vids.values(), key=lambda v: os.path.getsize(v.path)).id, "largest file")
+_ed = {vids["clip2.mp4"].id, vids["clip3.mp4"].id}
+check(st.edited_size_bytes == sum(os.path.getsize(v.path) for v in vids.values() if v.id in _ed)
+      and st.edited_size_bytes + st.unedited_size_bytes == st.total_size_bytes,
+      "storage split into edited and unedited")
 check(st.oldest_id == vids["clip5.mp4"].id and st.newest_id != st.oldest_id, "oldest / newest clip")
 check(len(st.last_7_days_ids) == 5 and len(st.last_30_days_ids) == 5, "recent clips exclude the 2020 one")
 check(list(st.per_clip_type) == ["Thirty"] and len(st.per_clip_type["Thirty"]) == 2, "clips per clip type")
@@ -109,6 +113,9 @@ for attr in ("tabs", "tab_widget", "_tabs"):
 pump(0.3)
 check(set(page.tiles) >= {"total", "length", "size", "week", "unedited", "edited", "favorites", "uploaded",
                           "with_filter", "no_filter"}, "all tiles are there")
+check({"size_edited", "size_unedited", "size_backups"} <= set(page.tiles)
+      and page.tiles["size_edited"].clickable and page.tiles["size_unedited"].clickable,
+      "Storage section: edited / unedited / edit backups, separately")
 check(page.tiles["total"].value_text == "6" and page.tiles["unedited"].value_text == "4"
       and page.tiles["unedited"].detail_text == "67%", "tile numbers and percentages")
 check(page.tiles["length"].value_text == "25 s" and not page.tiles["length"].clickable, "total length tile (not clickable: nothing to show)")

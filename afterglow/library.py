@@ -399,6 +399,7 @@ def set_favorite(video_id: int, favorite: bool, user_edit: bool = False) -> Vide
             _mark_user_edit(conn, video_id)
     result = get_video(video_id)
     write_library_manifest()
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return result
 
 
@@ -612,6 +613,7 @@ def rename_video(video_id: int, title: str | None = None, description: str | Non
             store.repoint_video_sources(video_id, row["path"], new_path_str)
         except OSError:
             pass
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return result
 
 
@@ -879,7 +881,9 @@ def scan_and_ingest_new_videos() -> list[Video]:
         # Storage Filters: a clip dropped into a rule's folder gets that rule's filter,
         # so it belongs where it was put (and isn't moved back out of it).
         rule_tag = storage.tag_for_dir(entry.parent, settings)
-        if rule_tag:
+        if rule_tag == storage.EDITED:
+            video = mark_as_edited(video.id)          # dropped into the Edited folder: it's edited
+        elif rule_tag and rule_tag != storage.UNEDITED:
             add_tag_to_video(video.id, rule_tag)
             video = get_video(video.id)
         newly_added.append(video)
@@ -1053,6 +1057,7 @@ def apply_trim(video_id: int, start_sec: float, end_sec: float, frame_perfect: b
             "UPDATE videos SET has_edit = 1, backup_path = ?, duration_sec = ? WHERE id = ?",
             (str(backup_path), new_duration, video_id),
         )
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return get_video(video_id)
 
 
@@ -1075,6 +1080,7 @@ def record_advanced_edit(video_id: int, backup_path: str) -> Video:
             "UPDATE videos SET has_edit = 1, backup_path = ?, duration_sec = ? WHERE id = ?",
             (backup_path, new_duration, video_id),
         )
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return get_video(video_id)
 
 
@@ -1092,6 +1098,7 @@ def mark_as_edited(video_id: int) -> Video:
         conn.execute("UPDATE videos SET has_edit = 1 WHERE id = ?", (video_id,))
     result = get_video(video_id)
     write_library_manifest()
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return result
 
 
@@ -1107,8 +1114,10 @@ def mark_as_unedited(video_id: int) -> Video:
         conn.execute("UPDATE videos SET has_edit = 0 WHERE id = ?", (video_id,))
     result = get_video(video_id)
     write_library_manifest()
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return result
     write_library_manifest()
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return result
 
 
@@ -1125,6 +1134,7 @@ def undo_edit(video_id: int) -> Video:
             "UPDATE videos SET has_edit = 0, backup_path = NULL, duration_sec = ? WHERE id = ?",
             (new_duration, video_id),
         )
+    _storage_follow(video_id)   # Storage Filters: Edited / Unedited rules
     return get_video(video_id)
 
 
@@ -1334,6 +1344,9 @@ class LibraryStats:
     largest_id: int | None = None
     largest_title: str | None = None
     largest_size_bytes: int | None = None
+    edited_size_bytes: int = 0       # the files of edited clips
+    unedited_size_bytes: int = 0     # ...of unedited ones
+    backups_size_bytes: int = 0      # the pre-edit copies kept for Undo (Edit Backups)
     newest_id: int | None = None
     newest_title: str | None = None
     newest_created: str | None = None
@@ -1396,6 +1409,14 @@ def compute_stats() -> "LibraryStats":
         except OSError:
             continue
     stats.total_size_bytes = sum(sizes.values())
+    stats.edited_size_bytes = sum(n for i, n in sizes.items() if i in set(stats.edited_ids))
+    stats.unedited_size_bytes = stats.total_size_bytes - stats.edited_size_bytes
+    for v in videos:
+        if v.backup_path:
+            try:
+                stats.backups_size_bytes += os.stat(v.backup_path).st_size
+            except OSError:
+                pass
     stats.longest_id = longest.id if longest is not None else None
     stats.shortest_id = shortest.id if shortest is not None else None
     largest = max((v for v in videos if v.id in sizes), key=lambda v: sizes[v.id], default=None)

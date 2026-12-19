@@ -52,6 +52,10 @@ def _format_long_duration(seconds: float) -> str:
     return f"{secs} s"
 
 
+def _pct_size(part: int, whole: int) -> str:
+    return f"{round(100 * part / whole)}% of the space" if whole else ""
+
+
 def _format_size(n: int | None) -> str:
     if not n:
         return "--"
@@ -427,6 +431,19 @@ class StatsPage(QWidget):
             self._tile("uploaded", str(len(stats.uploaded_ids)), "uploaded", _pct(len(stats.uploaded_ids), total),
                        label="Uploaded clips", ids=stats.uploaded_ids, tab="uploaded"),
         ])
+
+        # ---- storage: what the edited and the unedited clips take up
+        self._section("Storage")
+        self._tile_grid([
+            self._tile("size_edited", _format_size(stats.edited_size_bytes), "edited clips",
+                       _pct_size(stats.edited_size_bytes, stats.total_size_bytes),
+                       label="Edited clips", ids=stats.edited_ids),
+            self._tile("size_unedited", _format_size(stats.unedited_size_bytes), "unedited clips",
+                       _pct_size(stats.unedited_size_bytes, stats.total_size_bytes),
+                       label="Unedited clips", ids=stats.unedited_ids),
+            self._tile("size_backups", _format_size(stats.backups_size_bytes), "edit backups",
+                       "kept so edits can be undone"),
+        ], columns=3)
 
         # ---- filters
         self._section("Filters")

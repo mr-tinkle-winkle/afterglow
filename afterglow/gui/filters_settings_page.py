@@ -477,8 +477,12 @@ class _StorageRuleRow(ThemedFrame):
         self.filter_combo.blockSignals(True)
         self.filter_combo.clear()
         self.filter_combo.addItem("Choose a filter...", "")
+        # not filters: the clip's edited mark (storage.EDITED / UNEDITED)
+        from .. import storage as _storage
+        for key, label in _storage.SPECIAL_LABELS.items():
+            self.filter_combo.addItem(f"{label} (any clip that is {label.lower()})", key)
         names = library.all_known_tags()
-        if current and current not in names:
+        if current and current not in names and current not in _storage.SPECIAL_LABELS:
             names = [current] + names          # a rule for a filter that doesn't exist (yet)
         for name in names:
             self.filter_combo.addItem(name, name)

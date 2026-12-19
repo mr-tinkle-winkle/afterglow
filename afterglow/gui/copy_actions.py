@@ -42,10 +42,32 @@ def needs_overlay(mode: str) -> bool:
     return mode in ("overlay", "overlay_mp4")
 
 
-def set_clipboard_files(paths) -> None:
+def files_mime(paths) -> QMimeData:
+    """Files on the clipboard the way file managers put them there, so a paste
+    anywhere (a chat app, Dolphin, Nautilus) attaches the files:
+
+      text/uri-list                  the standard list of file URLs
+      x-special/gnome-copied-files   "copy" + the URLs (GNOME's file managers)
+      application/x-kde-cutselection "0" = a copy, not a cut (KDE)
+      x-kde-passwordManagerHint      "secret": clipboard managers (Plasma's
+                                     Klipper) leave it alone
+
+    The last one is the fix for "Copy opens a popup asking which media player
+    to open it in": Klipper's URL actions see a file:// URL of a video land on
+    the clipboard and offer to open it -- nothing of afterglow's. A file
+    manager's own copy isn't offered there; ours now isn't either."""
+    urls = [QUrl.fromLocalFile(str(p)) for p in paths]
     mime = QMimeData()
-    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
-    QApplication.clipboard().setMimeData(mime)
+    mime.setUrls(urls)
+    encoded = "\n".join(u.toString(QUrl.FullyEncoded) for u in urls)
+    mime.setData("x-special/gnome-copied-files", ("copy\n" + encoded).encode())
+    mime.setData("application/x-kde-cutselection", b"0")
+    mime.setData("x-kde-passwordManagerHint", b"secret")
+    return mime
+
+
+def set_clipboard_files(paths) -> None:
+    QApplication.clipboard().setMimeData(files_mime(paths))
 
 
 def renamed_mp4(path: Path) -> Path:

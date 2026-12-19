@@ -178,6 +178,15 @@ check([t for t, _ in seen["items"] if "(default)" in t] == ["Copy  (default)"], 
 card.copy_btn.click()
 check(clip_file() == Path(v_ov.path), "...and the left click copies the file as it is")
 
+# ---- the clipboard carries file-manager formats and is hidden from clipboard managers
+# (Klipper's URL actions popped "open with which player?" on every Copy)
+_m = QApplication.clipboard().mimeData()
+check(set(_m.formats()) >= {"text/uri-list", "x-special/gnome-copied-files",
+                            "application/x-kde-cutselection", "x-kde-passwordManagerHint"}
+      and bytes(_m.data("x-special/gnome-copied-files")).startswith(b"copy\nfile://")
+      and bytes(_m.data("x-kde-passwordManagerHint")) == b"secret",
+      "Copy puts the file on the clipboard like a file manager, hidden from Klipper's URL actions")
+
 # ---- the Uploaded tab's Copy is "Copy link": no menu there
 up = VideoCard(library.get_video(v_plain.id), uploaded_view=True)
 check(not hasattr(up, "copy_btn"), "Uploaded cards keep their plain Copy link button")

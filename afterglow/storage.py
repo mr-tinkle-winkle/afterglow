@@ -52,6 +52,13 @@ def _norm(path) -> Path:
         return p.absolute()
 
 
+# Two rules don't name a filter: "Edited" and "Unedited" (the clip's edited
+# mark). In config they're stored as these names; the dropdown shows the labels.
+EDITED = "__edited__"
+UNEDITED = "__unedited__"
+SPECIAL_LABELS = {EDITED: "Edited", UNEDITED: "Unedited"}
+
+
 def active_rules(settings=None) -> list[tuple[str, Path]]:
     """(filter name lower-cased, folder) of every complete rule, in priority order."""
     settings = settings or config.load_readonly()
@@ -68,10 +75,11 @@ def active_rules(settings=None) -> list[tuple[str, Path]]:
     return out
 
 
-def target_dir_for_tags(tags, settings=None) -> Path:
-    """Where a clip with these filters belongs."""
+def target_dir_for_tags(tags, settings=None, edited: bool = False) -> Path:
+    """Where a clip with these filters (and this edited mark) belongs."""
     settings = settings or config.load_readonly()
     have = {t.strip().casefold() for t in (tags or [])}
+    have.add(EDITED if edited else UNEDITED)
     for name, folder in active_rules(settings):
         if name in have:
             return folder
@@ -160,7 +168,7 @@ def needs_move(video, settings=None) -> "Path | None":
     here = _norm(path.parent)
     if here not in managed_dirs(settings):
         return None
-    target = target_dir_for_tags(video.tags, settings)
+    target = target_dir_for_tags(video.tags, settings, edited=bool(getattr(video, "has_edit", False)))
     if _norm(target) == here:
         return None
     return target
