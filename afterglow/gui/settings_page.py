@@ -885,6 +885,13 @@ class SettingsPage(QWidget):
             "filters. No action buttons or filter icons (right-click a card for everything).")
         form.addRow("Simple Cards:", self.simple_cards_check)
 
+        self.binary_units_check = CustomCheckBox()
+        self.binary_units_check.setChecked(bool(getattr(a, "binary_units", True)))
+        self.binary_units_check.setToolTip(
+            "File sizes in gibibytes, mebibytes... (GiB, MiB: 1024s). "
+            "Off: gigabytes, megabytes (GB, MB: 1000s).")
+        form.addRow("Ibibytes:", self.binary_units_check)
+
         self.sidebar_edit_btn = CustomButton("Edit Sidebar Buttons…")
         self.sidebar_edit_btn.setToolTip("Resize the sidebar's buttons (drag the gaps between them) and "
                                          "swap their places")
@@ -1328,6 +1335,7 @@ class SettingsPage(QWidget):
         a.startup_window_mode = self.startup_window_mode_combo.currentData()
         a.merge_library_tabs = self.merge_library_check.isChecked()
         a.simple_cards = self.simple_cards_check.isChecked()
+        a.binary_units = self.binary_units_check.isChecked()
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()
@@ -1369,7 +1377,13 @@ class SettingsPage(QWidget):
         self.youtube_page.save_into(self._settings)
         self.friends_page.save_into(self._settings)
         # flipped from the previewer since this page loaded its copy: keep the latest
-        self._settings.preview_input_overlay = config_module.load().preview_input_overlay
+        # ...and the same for what the Library changes on its own (Ctrl+scroll card size,
+        # the Info dropdown) and Edit Sidebar Buttons
+        latest = config_module.load()
+        self._settings.preview_input_overlay = latest.preview_input_overlay
+        self._settings.appearance.card_zoom = latest.appearance.card_zoom
+        self._settings.appearance.sidebar_layout = latest.appearance.sidebar_layout
+        self._settings.card_info = latest.card_info
         config_module.save(self._settings)
         self.filters_settings_page.save(quiet=quiet)
 

@@ -59,12 +59,8 @@ def _pct_size(part: int, whole: int) -> str:
 def _format_size(n: int | None) -> str:
     if not n:
         return "--"
-    value = float(n)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024 or unit == "TB":
-            return f"{value:.0f} {unit}" if unit in ("B", "KB") else f"{value:.1f} {unit}"
-        value /= 1024
-    return "--"
+    from ..units import format_size
+    return format_size(n)
 
 
 def _format_date(iso: str | None) -> str:

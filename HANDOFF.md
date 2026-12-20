@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 70 suites pass (`test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 71 suites pass (`test_card_zoom` newest, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,23 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Simple Cards; the friend clip player closes on an outside click; overlay storage in Stats (newest)
+### Ctrl+scroll card size; Ibibytes (newest)
+- **Card zoom** (`gui/card_zoom.py`, `appearance.card_zoom`, 0.5-2.0, 10% a notch): Ctrl+wheel over
+  the Library grid (either tab) or a friend's library; Ctrl+0 resets; plain wheel still scrolls.
+  One shared value. `video_card.THUMB_SIZE` is now `BASE_THUMB_SIZE` x zoom (`set_card_zoom`,
+  module global read at build time); `library_page` reads it through the module (column count,
+  display signature includes the width). The change is applied once the wheel settles (140 ms
+  debounce): saved, then `changed` -> each visible grid refreshes (hidden ones on show); friend
+  cards use `friends_page._thumb()` (320x180 x zoom).
+- SettingsPage autosave now keeps the latest `card_zoom`, `sidebar_layout` and `card_info` from disk
+  (the Library changes those itself; the page's older copy used to be written back).
+- **Ibibytes** (Settings > General > Appearance, `appearance.binary_units`, on): every file size goes
+  through `afterglow/units.format_size` -- KiB/MiB/GiB (1024s) on, KB/MB/GB (1000s) off (cards, Stats,
+  Clear Edit Backups, YouTube description `{size}`). Before, cards and Stats said "MB" but divided by
+  1024, and YouTube used 1000s.
+- Tests: `test_card_zoom`; `test_youtube_core` and `test_simple_cards` extended.
+
+### Simple Cards; the friend clip player closes on an outside click; overlay storage in Stats
 - **Simple Cards** (Settings > General > Appearance, `appearance.simple_cards`, off): Library cards
   like a friend's library -- thumbnail, title, one "length   filters" line; no action buttons, no
   filter icons. `VideoCard` swaps in overridden copies of `card_info` / `filter_display`

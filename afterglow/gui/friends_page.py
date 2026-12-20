@@ -30,7 +30,14 @@ from .custom_message_dialog import show_message
 from .theme import Theme, contrast_text
 from . import theme_presets, thumb_loader
 
-THUMB = QSize(320, 180)
+BASE_THUMB = QSize(320, 180)
+
+
+def _thumb() -> QSize:
+    """A friend's card thumbnail: follows the same Ctrl+scroll zoom as the Library."""
+    from . import card_zoom
+    z = card_zoom.zoom().value
+    return QSize(max(80, round(BASE_THUMB.width() * z)), max(45, round(BASE_THUMB.height() * z)))
 
 
 def _fmt_len(sec) -> str:
@@ -179,6 +186,7 @@ class FriendClipCard(QWidget):
     def __init__(self, friend, clip, page: "FriendLibraryView", parent=None):
         super().__init__(parent)
         self.friend, self.clip, self._page = friend, clip, page
+        self._size = THUMB = _thumb()
         self.setFixedWidth(THUMB.width() + 16)
         self.setCursor(Qt.PointingHandCursor)
         lay = QVBoxLayout(self)
@@ -204,7 +212,7 @@ class FriendClipCard(QWidget):
         _text_color(self.thumb, True, dim=True)
         if clip.thumb is not None and clip.thumb.exists():
             key = ("friend", str(clip.thumb), clip.thumb.stat().st_mtime_ns)
-            thumb_loader.loader().request(key, None, None, clip.thumb, THUMB, self._on_thumb)
+            thumb_loader.loader().request(key + (THUMB.width(),), None, None, clip.thumb, THUMB, self._on_thumb)
         else:
             self.thumb.setText("No preview")
 
@@ -213,6 +221,7 @@ class FriendClipCard(QWidget):
             if image is None:
                 self.thumb.setText("No preview")
                 return
+            THUMB = self._size
             pix = QPixmap.fromImage(image)
             out = QPixmap(THUMB)
             out.fill(Qt.transparent)
@@ -347,6 +356,9 @@ class FriendLibraryView(QWidget):
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.scroll.setWidget(self.grid_host)
         outer.addWidget(self.scroll, stretch=1)
+        from . import card_zoom
+        card_zoom.install(self.scroll)
+        card_zoom.zoom().changed.connect(self._on_card_zoom)
         self.empty = QLabel("No edited clips shared yet.")
         self.empty.setAlignment(Qt.AlignCenter)
         _text_color(self.empty, False, dim=True)
@@ -371,6 +383,13 @@ class FriendLibraryView(QWidget):
             self._cards.append(card)
         self._apply()
 
+    def _on_card_zoom(self, _z: float) -> None:
+        if self.friend is not None:
+            try:
+                self.show_friend(self.friend)        # the cards again, at the new size
+            except RuntimeError:
+                pass
+
     def _visible_cards(self) -> list:
         q = self.search_edit.text().strip().lower()
         out = []
@@ -388,7 +407,7 @@ class FriendLibraryView(QWidget):
         shown = self._visible_cards()
         for c in self._cards:
             c.setVisible(c in shown)
-        cols = max(1, (self.scroll.viewport().width() - 10) // (THUMB.width() + 30))
+        cols = max(1, (self.scroll.viewport().width() - 10) // (_thumb().width() + 30))
         self._columns = cols
         for i, c in enumerate(shown):
             self.grid.addWidget(c, i // cols, i % cols)
@@ -414,7 +433,7 @@ class FriendLibraryView(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        cols = max(1, (self.scroll.viewport().width() - 10) // (THUMB.width() + 30))
+        cols = max(1, (self.scroll.viewport().width() - 10) // (_thumb().width() + 30))
         if cols != self._columns:
             self._apply()
 

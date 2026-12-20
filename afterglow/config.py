@@ -360,6 +360,10 @@ class AppearanceSettings:
     # length + filter names; no action buttons or filter icons (the right-click
     # menu still has everything). Overrides the Library's Info / filter-icon options.
     simple_cards: bool = False
+    # Ctrl+scroll in the Library (and a friend's library): card size, 1.0 = the normal size
+    card_zoom: float = 1.0
+    # File sizes in KiB / MiB / GiB (1024s); off: KB / MB / GB (1000s) -- afterglow/units.py
+    binary_units: bool = True
     # Settings > Appearance > Edit Sidebar Buttons: the sidebar's buttons top to
     # bottom with each one's share of the height ("id:weight,..."; weight 0 =
     # just tall enough for its icon). "" = the default (Library and Editor share

@@ -59,6 +59,12 @@ sp = SettingsPage()
 check(sp.simple_cards_check.isChecked(), "Settings > Appearance > Simple Cards")
 sp.simple_cards_check.setChecked(False); sp._save()
 check(config.load().appearance.simple_cards is False, "...saves")
+check(sp.binary_units_check.isChecked() and config.load().appearance.binary_units is True,
+      "Settings > Appearance > Ibibytes, on by default")
+sp.binary_units_check.setChecked(False); sp._save()
+from afterglow import units
+check(config.load().appearance.binary_units is False and units.format_size(2_500_000) == "2.5 MB",
+      "...off: MB (1000s)")
 
 print()
 print(f"{len(fails)} failure(s)" if fails else "ALL PASS")

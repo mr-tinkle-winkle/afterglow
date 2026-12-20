@@ -31,7 +31,8 @@ from .press_pulse import PressPulse, scaled_cached
 from .. import library
 from .. import config as config_module
 from .. import db as db_module
-from .video_card import VideoCard, THUMB_SIZE, FAVORITE_STAR
+from .video_card import VideoCard, FAVORITE_STAR
+from . import video_card as _video_card_mod
 from .resources import resource_qpixmap
 from . import theme_fx, theme_presets
 from .theme import Theme, contrast_text
@@ -51,7 +52,8 @@ from .custom_checkbox import CustomCheckBox
 # Approximate on-screen width of one card (thumbnail + its own internal
 # margins + the grid's inter-column spacing) -- used only to decide how
 # many columns currently fit, not as an exact pixel layout.
-_APPROX_CARD_WIDTH = THUMB_SIZE.width() + 24
+def _approx_card_width() -> int:
+    return _video_card_mod.THUMB_SIZE.width() + 24     # follows the card zoom (Ctrl+scroll)
 
 FILTER_STATE_NONE = "none"
 FILTER_STATE_INCLUDE = "include"
@@ -415,6 +417,10 @@ class _VideoGridTab(QWidget):
         outer.addWidget(self.scroll, stretch=1)
         # the theme's backdrop (static texture + moving layer) under the cards
         self._backdrop = theme_fx.install_backdrop(self.grid_container, self.scroll.viewport())
+        # Ctrl+scroll: card size (gui/card_zoom.py); the grid rebuilds at the new size
+        from . import card_zoom
+        card_zoom.install(self.scroll)
+        card_zoom.zoom().changed.connect(self._on_card_zoom)
 
         self.empty_label = QLabel(
             theme_presets.word("empty_uploaded", "Nothing uploaded yet -- right-click a clip in Local and choose Upload.")
@@ -1031,6 +1037,7 @@ class _VideoGridTab(QWidget):
             # window resize rebuild the whole grid for nothing).
             self._highlight_unedited,
             config_module._stat_key(),
+            _video_card_mod.THUMB_SIZE.width(),       # the card zoom (Ctrl+scroll)
         )
 
     def _finish_refresh(self) -> None:
@@ -1197,8 +1204,21 @@ class _VideoGridTab(QWidget):
         next_video = self._cards[index + 1]._video if index < len(ids) - 1 else None
         return prev_video, next_video
 
+    def _on_card_zoom(self, _z: float) -> None:
+        self._current_columns = 0
+        if self.isVisible():
+            self.refresh()          # the settings file changed: the display signature differs
+        else:
+            self._zoom_stale = True
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if getattr(self, "_zoom_stale", False):
+            self._zoom_stale = False
+            self.refresh()
+
     def _columns_for_width(self, width: int) -> int:
-        return max(1, width // _APPROX_CARD_WIDTH)
+        return max(1, width // _approx_card_width())
 
     def _relayout(self, columns: int) -> None:
         """Re-flow the existing card widgets into `columns` columns,

@@ -34,7 +34,16 @@ from .custom_checkbox import CustomCheckBox
 from .custom_line_edit import CustomLineEdit
 from .custom_message_dialog import show_message, ask_confirm
 
-THUMB_SIZE = QSize(400, 224)  # 16:9, doubled from the original 200x112
+BASE_THUMB_SIZE = QSize(400, 224)  # 16:9, doubled from the original 200x112
+THUMB_SIZE = QSize(BASE_THUMB_SIZE)  # BASE_THUMB_SIZE x the card zoom (Ctrl+scroll; gui/card_zoom.py)
+
+
+def set_card_zoom(zoom: float) -> None:
+    """Every card built from now on uses this size (code reads THUMB_SIZE at
+    build/paint time, from this module)."""
+    global THUMB_SIZE
+    THUMB_SIZE = QSize(max(80, round(BASE_THUMB_SIZE.width() * zoom)),
+                       max(45, round(BASE_THUMB_SIZE.height() * zoom)))
 
 # Rendered-thumbnail LRU cache -- see VideoCard._load_pixmap.
 _THUMB_PIXMAP_CACHE: "OrderedDict" = OrderedDict()
@@ -85,12 +94,8 @@ def _format_file_size(path: str) -> str | None:
         size_bytes = Path(path).stat().st_size
     except OSError:
         return None
-    size = float(size_bytes)
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return None
+    from ..units import format_size
+    return format_size(size_bytes)
 
 
 def _format_date(created_at: str) -> str | None:

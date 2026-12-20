@@ -62,12 +62,8 @@ def format_length(seconds: "float | None") -> str:
 def format_size(n: "int | None") -> str:
     if n is None:
         return ""
-    value = float(n)
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1000 or unit == "GB":
-            return f"{int(value)} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1000.0
-    return f"{value:.1f} GB"
+    from ..units import format_size as _fmt
+    return _fmt(n)
 
 
 def _local_dt(created_at: str) -> "datetime | None":

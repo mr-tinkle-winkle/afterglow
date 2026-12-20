@@ -57,7 +57,14 @@ facts = T.ClipFacts(title="Ace", clip_type="Valorant", created_at="2026-10-03T19
                     duration_sec=32.4, size_bytes=12_400_000, filters=["Clutch 1v3!", "ace", "...", "Ñandú"])
 out = T.expand(T.DEFAULT_TEMPLATE, facts)
 check(out.startswith("#Clutch1v3 #ace #Ñandú\n\nValorant -- captured "), f"filters become sanitised hashtags ({out.splitlines()[0]!r})")
-check("Length 0:32 · 12.4 MB" in out, "length and size are formatted")
+check("Length 0:32 · 11.8 MiB" in out, "length and size are formatted (MiB by default: Ibibytes)")
+from afterglow import units as _units  # noqa: E402
+check(_units.format_size(12_400_000, binary=False) == "12.4 MB" and _units.format_size(2 * 1024**3) == "2.0 GiB"
+      and _units.format_size(1536, binary=False) == "1.5 KB" and _units.format_size(1536) == "1.5 KiB",
+      "Ibibytes off: KB / MB / GB in 1000s; on: KiB / MiB / GiB in 1024s")
+_s = config.load(); _s.appearance.binary_units = False; config.save(_s)
+check("Length 0:32 · 12.4 MB" in T.expand(T.DEFAULT_TEMPLATE, facts), "...the setting switches every size")
+_s.appearance.binary_units = True; config.save(_s)
 from datetime import datetime, timezone  # noqa: E402
 local = datetime(2026, 10, 3, 19, 17, tzinfo=timezone.utc).astimezone()
 check(local.strftime("%Y-%m-%d %H:%M") in out, "{date} {time} are the capture moment in local time")
@@ -202,7 +209,7 @@ library.metadata_listeners.clear()
 # description from a real video
 v = library.get_video(va.id)
 d = T.describe(v, T.DEFAULT_TEMPLATE)
-check(d.startswith("#Clutch\n") and "Valorant -- captured" in d and ("MB" in d or "KB" in d),
+check(d.startswith("#Clutch\n") and "Valorant -- captured" in d and ("MiB" in d or "KiB" in d),
       f"describe() uses the clip type, the filters and the remembered size after the file is gone ({d!r})")
 
 # ------------------------------------------------------------------ studio_steps.json

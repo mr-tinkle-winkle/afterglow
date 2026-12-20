@@ -78,6 +78,12 @@ automatically at capture don't). "Mark as Unedited" in the right-click menu brin
 **Merge Local and Uploaded** (Settings > General > Appearance) shows every clip in one grid instead of
 the Local / Uploaded pages.
 
+Hold Ctrl and scroll over the Library (or a friend's library) to make the cards bigger or smaller;
+Ctrl+0 goes back to the normal size.
+
+**Ibibytes** (Settings > General > Appearance, on by default) shows file sizes in KiB / MiB / GiB
+(1024s); turn it off for KB / MB / GB (1000s).
+
 **Simple Cards** (Settings > General > Appearance) makes Library cards look like a friend's library:
 the thumbnail, the title and one line with the length and filters, without the action buttons or
 filter icons (right-click a card for everything).
