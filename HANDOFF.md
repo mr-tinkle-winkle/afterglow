@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 69 suites pass (`test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 70 suites pass (`test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,21 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Friends folder: no Syncthing retry loop (newest)
+### Simple Cards; the friend clip player closes on an outside click; overlay storage in Stats (newest)
+- **Simple Cards** (Settings > General > Appearance, `appearance.simple_cards`, off): Library cards
+  like a friend's library -- thumbnail, title, one "length   filters" line; no action buttons, no
+  filter icons. `VideoCard` swaps in overridden copies of `card_info` / `filter_display`
+  (`dataclasses.replace`), so the Library's Info dropdown is ignored while it's on (its checkboxes
+  say so in a tooltip). The right-click menu is unchanged. Picked up by the Library's next refresh
+  (the settings file is part of its display signature).
+- **Friend clip player** (`FriendClipPlayer`): was a separate modal window that only Escape closed;
+  now a panel over the window on a dimmed backdrop, like the Library previewer: click outside the
+  panel, Escape or the ✕ closes it (Space = play/pause). Leaving the friend's library closes it too.
+- **Stats > Storage: input overlays** (`LibraryStats.overlay_size_bytes` / `overlay_ids`): the size of
+  every clip's overlay sidecar folder plus those of edit backups; the tile opens the clips that have one.
+- Tests: `test_simple_cards`; `test_friends` (the player) and `test_stats_page` (overlay storage) extended.
+
+### Friends folder: no Syncthing retry loop
 - Symptom: a friend's Syncthing kept failing `library.json`, `profile.json` and `backup/<id>/backup.json`
   with "syncing: finishing: pull: no such file" and restarting the sync in a loop. Cause: every
   publish (8 s after any library change) rewrote those files with a new "updated" time even when

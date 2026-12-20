@@ -401,6 +401,17 @@ class FriendLibraryView(QWidget):
         super().showEvent(e)
         QTimer.singleShot(0, self._apply)          # the grid's real width is known now
 
+    def hideEvent(self, e) -> None:
+        # leaving the page (another sidebar page) closes a playing clip too
+        player = getattr(self, "_player", None)
+        if player is not None:
+            try:
+                player.close_player()
+            except RuntimeError:
+                pass
+            self._player = None
+        super().hideEvent(e)
+
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         cols = max(1, (self.scroll.viewport().width() - 10) // (THUMB.width() + 30))
@@ -480,23 +491,52 @@ class FriendLibraryView(QWidget):
         QTimer.singleShot(4000, lambda: self.status.setText(""))
 
     def play(self, clip) -> None:
-        dlg = FriendClipPlayer(clip, self)
-        dlg.exec()
+        old = getattr(self, "_player", None)
+        if old is not None:
+            try:
+                old.close_player()
+            except RuntimeError:
+                pass
+        host = self.window().centralWidget() if hasattr(self.window(), "centralWidget") else self.window()
+        self._player = FriendClipPlayer(clip, host or self)
 
 
 # ---------------------------------------------------------------- player
 
-class FriendClipPlayer(QDialog):
-    """Plays a friend's clip (with their input overlay, toggleable)."""
+class FriendClipPlayer(QWidget):
+    """Plays a friend's clip (with their input overlay, toggleable) in a panel
+    over the window, like the Library's previewer: a click outside the panel
+    or Escape closes it."""
+    closed = Signal()
 
-    def __init__(self, clip, parent=None):
-        super().__init__(parent)
+    def __init__(self, clip, host: QWidget):
+        super().__init__(host)
         from .. import overlay_support
         from .mpv_widget import MpvVideoWidget
         from .video_preview_dialog import _video_size_of
-        self.setWindowTitle(clip.title)
-        self.resize(1100, 700)
-        lay = QVBoxLayout(self)
+        self._host = host
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.panel = QWidget(self)
+        self.panel.setObjectName("friendPlayerPanel")
+        theme = Theme(config_module.load_readonly().appearance)
+        self.panel.setStyleSheet(f"#friendPlayerPanel {{ background: {theme.card_background().name()};"
+                                 f" border-radius: 12px; }}")
+        lay = QVBoxLayout(self.panel)
+        lay.setContentsMargins(12, 12, 12, 12)
+        head = QHBoxLayout()
+        title = QLabel(clip.title)
+        f = title.font()
+        f.setBold(True)
+        f.setPointSizeF(f.pointSizeF() * 1.2)
+        title.setFont(f)
+        _text_color(title, True)
+        head.addWidget(title, stretch=1)
+        close_btn = CustomButton("✕")
+        close_btn.setToolTip("Close (Esc, or click outside)")
+        close_btn.clicked.connect(self.close_player)
+        head.addWidget(close_btn)
+        lay.addLayout(head)
         self.video = MpvVideoWidget()
         lay.addWidget(self.video, stretch=1)
         row = QHBoxLayout()
@@ -520,11 +560,47 @@ class FriendClipPlayer(QDialog):
             self.overlay_btn.toggled.connect(self._set_overlay)
             row.addWidget(self.overlay_btn)
         lay.addLayout(row)
+        host.installEventFilter(self)
+        self._fit()
+        self.show()
+        self.raise_()
+        self.setFocus()
         files, graph = ([], "")
         if self._sidecar is not None:
             files, graph = overlay_support.preview_graph(self._sidecar, *self._size, self._overlay_on)
         self.video.load(str(clip.path), files, graph)
         self.video.play()
+
+    def _fit(self) -> None:
+        self.setGeometry(self._host.rect())
+        r = self.rect()
+        w = int(min(r.width() * 0.82, (r.height() * 0.82 - 90) * 16 / 9))
+        h = int(w * 9 / 16) + 90
+        self.panel.setGeometry((r.width() - w) // 2, (r.height() - h) // 2, w, h)
+
+    def eventFilter(self, obj, e) -> bool:
+        if obj is self._host and e.type() == e.Type.Resize:
+            self._fit()
+        return False
+
+    def paintEvent(self, _e) -> None:
+        QPainter(self).fillRect(self.rect(), QColor(0, 0, 0, 150))
+
+    def mousePressEvent(self, e) -> None:
+        # a click on the dimmed backdrop (anywhere outside the panel) closes
+        if not self.panel.geometry().contains(e.position().toPoint()):
+            self.close_player()
+            return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape:
+            self.close_player()
+            return
+        if e.key() == Qt.Key_Space:
+            self._toggle()
+            return
+        super().keyPressEvent(e)
 
     def _toggle(self) -> None:
         if self.video.is_paused:
@@ -539,12 +615,20 @@ class FriendClipPlayer(QDialog):
         self._overlay_on = on
         self.video.set_overlay_graph(overlay_support.preview_graph(self._sidecar, *self._size, on)[1])
 
-    def done(self, r) -> None:
+    def close_player(self) -> None:
+        if getattr(self, "_closing", False):
+            return
+        self._closing = True
+        try:
+            self._host.removeEventFilter(self)
+        except RuntimeError:
+            pass
         try:
             self.video.shutdown()
         except Exception:  # noqa: BLE001
             pass
-        super().done(r)
+        self.closed.emit()
+        self.close()
 
 
 # ---------------------------------------------------------------- the page

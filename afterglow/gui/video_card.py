@@ -454,6 +454,16 @@ class VideoCard(QWidget):
 
         display_settings = settings.filter_display
         info_settings = settings.card_info
+        # Settings > Appearance "Simple Cards": the friends-library look -- one
+        # "length   filters" line under the title, no action buttons, no filter icons.
+        self._simple = bool(getattr(self._appearance, "simple_cards", False))
+        if self._simple:
+            import dataclasses
+            info_settings = dataclasses.replace(info_settings, show_filters=True, show_length=False,
+                                                show_file_size=False, show_creation_date=False,
+                                                show_action_buttons=False)
+            display_settings = dataclasses.replace(display_settings, show_filter_icons=False,
+                                                   show_filter_names=True)
         icons = library.tag_icons()
         self._tag_outline_colors = library.tag_outline_colors()
         self._icon_styles = IconStyles.load(settings)
@@ -635,7 +645,12 @@ class VideoCard(QWidget):
                 info_layout.addWidget(self._build_icon_row(matching, vertical=False))
 
             if display_settings.show_filter_names:
-                tag_label = OutlinedLabel(", ".join(video.tags) if video.tags else " ")
+                if self._simple:
+                    bits = [b for b in (_format_duration(video.duration_sec), ", ".join(video.tags)) if b]
+                    tag_text = "   ".join(bits) or " "
+                else:
+                    tag_text = ", ".join(video.tags) if video.tags else " "
+                tag_label = OutlinedLabel(tag_text)
                 tag_label.setWordWrap(False)  # same single-line-always reasoning as the title
                 tag_label.setStyleSheet("font-size: 10px;")
                 tag_label.setAlignment(Qt.AlignCenter)

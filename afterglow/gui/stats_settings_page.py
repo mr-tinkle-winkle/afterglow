@@ -448,7 +448,10 @@ class StatsPage(QWidget):
                        label="Unedited clips", ids=stats.unedited_ids),
             self._tile("size_backups", _format_size(stats.backups_size_bytes), "edit backups",
                        "kept so edits can be undone"),
-        ], columns=3)
+            self._tile("size_overlays", _format_size(stats.overlay_size_bytes), "input overlays",
+                       f"{len(stats.overlay_ids)} clip{'s' if len(stats.overlay_ids) != 1 else ''} with one",
+                       label="Clips with an input overlay", ids=stats.overlay_ids),
+        ], columns=4)
 
         # ---- filters
         self._section("Filters")

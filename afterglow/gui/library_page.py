@@ -591,8 +591,11 @@ class _VideoGridTab(QWidget):
             ("Show Creation Date", "show_creation_date", card_info.show_creation_date),
             ("Show Action Buttons", "show_action_buttons", card_info.show_action_buttons),
         ]
+        simple = bool(getattr(config_module.load_readonly().appearance, "simple_cards", False))
         for label, field_name, checked in info_options:
             checkbox = CustomCheckBox(label)
+            if simple:
+                checkbox.setToolTip("Simple Cards is on (Settings > Appearance): it decides what cards show")
             checkbox.setChecked(checked)
             checkbox.toggled.connect(lambda is_checked, f=field_name: self._set_card_info_field(f, is_checked))
             layout.addWidget(checkbox)

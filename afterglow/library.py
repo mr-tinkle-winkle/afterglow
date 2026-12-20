@@ -1441,6 +1441,8 @@ class LibraryStats:
     edited_size_bytes: int = 0       # the files of edited clips
     unedited_size_bytes: int = 0     # ...of unedited ones
     backups_size_bytes: int = 0      # the pre-edit copies kept for Undo (Edit Backups)
+    overlay_size_bytes: int = 0      # input overlay files (clips' sidecars, and their backups')
+    overlay_ids: list = field(default_factory=list)   # clips that have an input overlay
     newest_id: int | None = None
     newest_title: str | None = None
     newest_created: str | None = None
@@ -1505,12 +1507,31 @@ def compute_stats() -> "LibraryStats":
     stats.total_size_bytes = sum(sizes.values())
     stats.edited_size_bytes = sum(n for i, n in sizes.items() if i in set(stats.edited_ids))
     stats.unedited_size_bytes = stats.total_size_bytes - stats.edited_size_bytes
+    from .input_overlay import sidecar_dir as _sidecar_dir
+
+    def _dir_size(d: Path) -> int:
+        total = 0
+        try:
+            for e in os.scandir(d):
+                if e.is_file(follow_symlinks=False):
+                    total += e.stat(follow_symlinks=False).st_size
+                elif e.is_dir(follow_symlinks=False):
+                    total += _dir_size(Path(e.path))
+        except OSError:
+            pass
+        return total
     for v in videos:
         if v.backup_path:
             try:
                 stats.backups_size_bytes += os.stat(v.backup_path).st_size
             except OSError:
                 pass
+            stats.overlay_size_bytes += _dir_size(_sidecar_dir(v.backup_path))
+        if v.id in sizes:
+            n = _dir_size(_sidecar_dir(v.path))
+            if n:
+                stats.overlay_size_bytes += n
+                stats.overlay_ids.append(v.id)
     stats.longest_id = longest.id if longest is not None else None
     stats.shortest_id = shortest.id if shortest is not None else None
     largest = max((v for v in videos if v.id in sizes), key=lambda v: sizes[v.id], default=None)

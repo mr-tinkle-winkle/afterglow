@@ -90,6 +90,13 @@ _ed = {vids["clip2.mp4"].id, vids["clip3.mp4"].id}
 check(st.edited_size_bytes == sum(os.path.getsize(v.path) for v in vids.values() if v.id in _ed)
       and st.edited_size_bytes + st.unedited_size_bytes == st.total_size_bytes,
       "storage split into edited and unedited")
+# input overlays: a sidecar on clip0 (+ one on an edit backup) count toward overlay storage
+from afterglow.input_overlay import sidecar_dir as _sd
+_o = _sd(vids["clip0.mp4"].path); _o.mkdir(exist_ok=True)
+(_o / "manifest.json").write_bytes(b"x" * 1000); (_o / "keys.webm").write_bytes(b"y" * 4000)
+st2 = library.compute_stats()
+check(st2.overlay_size_bytes == 5000 and st2.overlay_ids == [vids["clip0.mp4"].id],
+      "input overlay storage: their files, and which clips have one")
 check(st.oldest_id == vids["clip5.mp4"].id and st.newest_id != st.oldest_id, "oldest / newest clip")
 check(len(st.last_7_days_ids) == 5 and len(st.last_30_days_ids) == 5, "recent clips exclude the 2020 one")
 check(list(st.per_clip_type) == ["Thirty"] and len(st.per_clip_type["Thirty"]) == 2, "clips per clip type")
@@ -116,6 +123,9 @@ check(set(page.tiles) >= {"total", "length", "size", "week", "unedited", "edited
 check({"size_edited", "size_unedited", "size_backups"} <= set(page.tiles)
       and page.tiles["size_edited"].clickable and page.tiles["size_unedited"].clickable,
       "Storage section: edited / unedited / edit backups, separately")
+check("size_overlays" in page.tiles and page.tiles["size_overlays"].clickable
+      and page.tiles["size_overlays"].value_text not in ("", "0 B"),
+      "Storage section: input overlays (click: the clips that have one)")
 check(page.tiles["total"].value_text == "6" and page.tiles["unedited"].value_text == "4"
       and page.tiles["unedited"].detail_text == "67%", "tile numbers and percentages")
 check(page.tiles["length"].value_text == "25 s" and not page.tiles["length"].clickable, "total length tile (not clickable: nothing to show)")

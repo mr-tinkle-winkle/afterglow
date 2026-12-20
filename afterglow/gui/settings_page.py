@@ -878,6 +878,13 @@ class SettingsPage(QWidget):
             "Uploaded clips whose file was deleted act on the YouTube copy.")
         form.addRow("Merge Local and Uploaded:", self.merge_library_check)
 
+        self.simple_cards_check = CustomCheckBox()
+        self.simple_cards_check.setChecked(bool(getattr(a, "simple_cards", False)))
+        self.simple_cards_check.setToolTip(
+            "Library cards like a friend's library: thumbnail, title and one line with the length and "
+            "filters. No action buttons or filter icons (right-click a card for everything).")
+        form.addRow("Simple Cards:", self.simple_cards_check)
+
         self.sidebar_edit_btn = CustomButton("Edit Sidebar Buttons…")
         self.sidebar_edit_btn.setToolTip("Resize the sidebar's buttons (drag the gaps between them) and "
                                          "swap their places")
@@ -1320,6 +1327,7 @@ class SettingsPage(QWidget):
         a.uploaded_videos_icon_size = self.uploaded_videos_icon_size_spin.value()
         a.startup_window_mode = self.startup_window_mode_combo.currentData()
         a.merge_library_tabs = self.merge_library_check.isChecked()
+        a.simple_cards = self.simple_cards_check.isChecked()
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()

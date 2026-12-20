@@ -60,7 +60,7 @@ restarting the daemon.
 ## Stats
 Settings > Stats shows the library as tiles (clips, total length, size on disk, recent clips,
 unedited / edited / favorites / uploaded, with / without a filter, the space edited clips, unedited
-clips and edit backups take), a bar per filter, per clip type and per friend, and records (longest, shortest, largest, newest, oldest clip). Each is clickable: a count or
+clips, edit backups and input overlays take), a bar per filter, per clip type and per friend, and records (longest, shortest, largest, newest, oldest clip). Each is clickable: a count or
 bar opens the Library showing exactly those clips (a banner names the view; "Show all" leaves it),
 a record opens that clip in the previewer.
 
@@ -77,6 +77,10 @@ automatically at capture don't). "Mark as Unedited" in the right-click menu brin
 
 **Merge Local and Uploaded** (Settings > General > Appearance) shows every clip in one grid instead of
 the Local / Uploaded pages.
+
+**Simple Cards** (Settings > General > Appearance) makes Library cards look like a friend's library:
+the thumbnail, the title and one line with the length and filters, without the action buttons or
+filter icons (right-click a card for everything).
 
 A clip's thumbnail can be any frame: **Mark as Thumbnail Frame** in the previewer uses the frame on
 screen, **Thumbnail** in the Advanced Editor uses the frame at the playhead (of the edit, once
@@ -184,7 +188,7 @@ When the shared folder is on the same drive as your clips, clips are hard-linked
 
 Once a friend's folder shows up, a **Friends** button appears in the sidebar under Library. It lists
 your friends; click one to see their edited clips with their filters. Click a clip to play it (with
-their input overlay); right-click for Copy, Open Location and Save to My Library. Right-click one of
+their input overlay; click outside it or press Escape to close); right-click for Copy, Open Location and Save to My Library. Right-click one of
 their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
 Settings > Stats shows each friend's clips.
 

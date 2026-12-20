@@ -356,6 +356,10 @@ class AppearanceSettings:
     # One Library grid with every clip (local and uploaded) instead of the
     # Local / Uploaded pages. Clips whose file is gone act on the YouTube copy.
     merge_library_tabs: bool = False
+    # Library cards like a friend's library: thumbnail, title, one line of
+    # length + filter names; no action buttons or filter icons (the right-click
+    # menu still has everything). Overrides the Library's Info / filter-icon options.
+    simple_cards: bool = False
     # Settings > Appearance > Edit Sidebar Buttons: the sidebar's buttons top to
     # bottom with each one's share of the height ("id:weight,..."; weight 0 =
     # just tall enough for its icon). "" = the default (Library and Editor share

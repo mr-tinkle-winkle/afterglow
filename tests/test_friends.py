@@ -198,6 +198,27 @@ check(len(lv._visible_cards()) == 1, "their filters filter it")
 lv._active = {"Nope"}; lv._apply()
 check(len(lv._visible_cards()) == 0 and lv.empty.isVisible(), "...")
 lv._active = set(); lv._apply()
+# the player: a panel over the window; a click outside it (or Escape) closes it
+from PySide6.QtTest import QTest
+from PySide6.QtCore import Qt as _Qt, QPoint as _QP
+lv.play(lv._cards[0].clip)
+for _ in range(30):
+    app.processEvents(); time.sleep(0.01)
+pl = lv._player
+check(pl.isVisible() and pl.geometry() == w.centralWidget().rect(), "a clip plays in a panel over the window")
+QTest.mouseClick(pl, _Qt.LeftButton, _Qt.NoModifier, pl.panel.geometry().center())
+app.processEvents()
+check(pl.isVisible(), "...a click inside the panel keeps it open")
+QTest.mouseClick(pl, _Qt.LeftButton, _Qt.NoModifier, _QP(5, 5))
+for _ in range(10):
+    app.processEvents(); time.sleep(0.01)
+check(getattr(pl, "_closing", False), "...a click outside it closes it")
+lv.play(lv._cards[0].clip)
+for _ in range(20):
+    app.processEvents(); time.sleep(0.01)
+pl2 = lv._player
+QTest.keyClick(pl2, _Qt.Key_Escape)
+check(getattr(pl2, "_closing", False), "...so does Escape")
 from afterglow.gui.settings_page import SettingsPage
 w.settings_page.stats_page.refresh_stats()
 check("sam-abcde" in w.settings_page.stats_page.friend_rows, "friends show in Stats")
