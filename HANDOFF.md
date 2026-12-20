@@ -51,7 +51,19 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Exclude from Friends, Clear Edit Backups, Newspaper paper, instant / preloaded pages (newest)
+### Friends folder: no Syncthing retry loop (newest)
+- Symptom: a friend's Syncthing kept failing `library.json`, `profile.json` and `backup/<id>/backup.json`
+  with "syncing: finishing: pull: no such file" and restarting the sync in a loop. Cause: every
+  publish (8 s after any library change) rewrote those files with a new "updated" time even when
+  nothing else changed, through hidden temp files (`.<name>.<pid>.tmp`) that Syncthing indexed too;
+  by the time the other side finished pulling a version it had been replaced.
+- Now: `_write_json` writes only when the content (minus "updated") differs; temp files are named
+  `.syncthing.<name>.<pid>.tmp`, the pattern Syncthing always ignores (`_tmp_for`, used by every
+  write into the shared folder); the backup's `library.db` is re-copied only when the database
+  changed (`_db_stamp`: db + WAL size/mtime) and at most every 15 min (`BACKUP_DB_EVERY`);
+  `FriendsSync` publishes at most once a minute (`MIN_GAP`; "Update My Folder Now" forces one).
+
+### Exclude from Friends, Clear Edit Backups, Newspaper paper, instant / preloaded pages
 - **Exclude from Friends** (`friends.EXCLUDE_TAG`): a filter that keeps a clip out of your Friends
   folder (`publish` skips it; the filter itself isn't handed to friends). It exists whenever a Friends
   folder is set (`ensure_exclude_filter`, at start / settings save / publish). Adding or removing it

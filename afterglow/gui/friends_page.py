@@ -646,10 +646,19 @@ class FriendsSync(QObject):
             self._timer.setInterval(delay_ms)
         self._timer.start()
 
-    def publish_now(self) -> None:
+    MIN_GAP = 60.0          # seconds between publishes (each one may hand Syncthing new files)
+
+    def publish_now(self, force: bool = False) -> None:
         if self._running:
             self._again = True
             return
+        import time
+        wait = self.MIN_GAP - (time.monotonic() - getattr(self, "_last_run", -1e9))
+        if not force and wait > 0:
+            self._timer.setInterval(int(wait * 1000) + 50)
+            self._timer.start()
+            return
+        self._last_run = time.monotonic()
         s = config_module.load()
         if not s.friends.folder:
             return

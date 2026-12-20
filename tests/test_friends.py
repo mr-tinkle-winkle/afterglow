@@ -102,8 +102,24 @@ check((SHARED / "backup" / s.friends.my_id / "library.db").is_file()
       and (SHARED / "backup" / s.friends.my_id / "config.toml").is_file(), "backup: settings + library database")
 t0 = (me / "library.json").stat().st_mtime_ns
 mt = (me / c["file"]).stat().st_mtime_ns
+bk = SHARED / "backup" / s.friends.my_id
+stamps = {n: (me / n).stat().st_mtime_ns for n in ("library.json", "profile.json")}
+stamps["backup.json"] = (bk / "backup.json").stat().st_mtime_ns
+stamps["library.db"] = (bk / "library.db").stat().st_mtime_ns
+time.sleep(0.05)
 friends.publish(s)
 check((me / c["file"]).stat().st_mtime_ns == mt, "publishing again leaves unchanged clips alone")
+after = {n: (me / n).stat().st_mtime_ns for n in ("library.json", "profile.json")}
+after["backup.json"] = (bk / "backup.json").stat().st_mtime_ns
+after["library.db"] = (bk / "library.db").stat().st_mtime_ns
+check(after == stamps, "...and unchanged library.json / profile.json / backup (no Syncthing re-pull loop)")
+check(not [p for p in SHARED.rglob("*") if p.name.endswith(".tmp")], "no temp files left behind")
+s.friends.description = "new line"; friends.publish(s)
+check(json.loads((me / "profile.json").read_text())["description"] == "new line"
+      and (me / "profile.json").stat().st_mtime_ns != stamps["profile.json"], "a real change is written")
+s.friends.description = "clips and stuff"; friends.publish(s)
+check(friends._tmp_for(me / "library.json").name.startswith(".syncthing.")
+      and friends._tmp_for(me / "library.json").name.endswith(".tmp"), "temp files use the name Syncthing ignores")
 library.mark_as_unedited(ed.id)
 friends.publish(s)
 check(json.loads((me / "library.json").read_text())["clips"] == [] and not list((me / "clips").iterdir()),

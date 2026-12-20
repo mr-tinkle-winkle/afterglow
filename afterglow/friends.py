@@ -35,6 +35,7 @@ import shutil
 import sqlite3
 import string
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -114,7 +115,7 @@ def _place(src: Path, dst: Path) -> None:
     if _same(src, dst):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    tmp = _tmp_for(dst)
     try:
         tmp.unlink()
     except OSError:
@@ -143,11 +144,31 @@ def _place_tree(src: Path, dst: Path) -> None:
                 p.rmdir()
 
 
-def _write_json(path: Path, data) -> None:
+def _tmp_for(dst: Path) -> Path:
+    """A temp name next to `dst` that Syncthing never picks up: it ignores
+    its own temp-file pattern (.syncthing.*.tmp) everywhere. A plain hidden
+    temp file got indexed, vanished a moment later (renamed over the real
+    file), and the other side's pull failed with "no such file"."""
+    return dst.with_name(f".syncthing.{dst.name}.{os.getpid()}.tmp")
+
+
+def _write_json(path: Path, data: dict) -> bool:
+    """Writes `data` (plus a fresh "updated" time) only when something other
+    than that time differs from what's there -- rewriting identical files
+    on every publish kept a friend's Syncthing pulling versions that were
+    replaced before it finished (a retry loop). Returns whether it wrote."""
+    old = _read_json(path)
+    if isinstance(old, dict):
+        a = {k: v for k, v in old.items() if k != "updated"}
+        b = json.loads(json.dumps({k: v for k, v in data.items() if k != "updated"}, default=str))
+        if a == b:
+            return False
+    data = {**data, "updated": datetime.now(timezone.utc).isoformat()}
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = _tmp_for(path)
     tmp.write_text(json.dumps(data, indent=2, default=str))
     os.replace(tmp, path)
+    return True
 
 
 def _read_json(path: Path):
@@ -287,12 +308,11 @@ def publish(settings=None) -> "dict | None":
                  "length_sec": round(st.total_length_sec, 1), "favorites": len(st.favorite_ids),
                  "uploaded": len(st.uploaded_ids), "shared": len(entries)}
 
-        now = datetime.now(timezone.utc).isoformat()
-        _write_json(me / LIBRARY, {"format": FORMAT, "updated": now, "clips": entries, "filters": filters,
+        _write_json(me / LIBRARY, {"format": FORMAT, "clips": entries, "filters": filters,
                                    "stats": stats})
         _write_json(me / PROFILE, {"format": FORMAT, "app": "afterglow", "id": s.friends.my_id,
                                    "name": s.friends.name or s.friends.my_id,
-                                   "description": s.friends.description, "avatar": avatar_rel, "updated": now})
+                                   "description": s.friends.description, "avatar": avatar_rel})
         if s.friends.backup:
             write_backup(s)
         return {"clips": len(entries), "filters": len(filters), "folder": str(me)}
@@ -457,17 +477,28 @@ def write_backup(settings) -> "Path | None":
     dst.mkdir(parents=True, exist_ok=True)
     if config_module.CONFIG_FILE.exists():
         _place_copy(config_module.CONFIG_FILE, dst / "config.toml")
-    tmp = dst / f".library.db.{os.getpid()}.tmp"
-    try:
-        src = sqlite3.connect(str(db.DB_PATH))
-        out = sqlite3.connect(str(tmp))
-        with out:
-            src.backup(out)
-        src.close()
-        out.close()
-        os.replace(tmp, dst / "library.db")
-    finally:
-        tmp.unlink(missing_ok=True)
+    # The database copy: only when the library changed since the last one, and
+    # at most every BACKUP_DB_EVERY seconds (each copy is a new file for
+    # Syncthing to send to every friend).
+    prev = _read_json(dst / "backup.json") or {}
+    stamp = _db_stamp(db.DB_PATH)
+    db_file = dst / "library.db"
+    due = (not db_file.is_file() or prev.get("db_stamp") != stamp) and \
+        (not db_file.is_file() or time.time() - db_file.stat().st_mtime >= BACKUP_DB_EVERY)
+    if due:
+        tmp = _tmp_for(db_file)
+        try:
+            src = sqlite3.connect(str(db.DB_PATH))
+            out = sqlite3.connect(str(tmp))
+            with out:
+                src.backup(out)
+            src.close()
+            out.close()
+            os.replace(tmp, db_file)
+        finally:
+            tmp.unlink(missing_ok=True)
+    else:
+        stamp = prev.get("db_stamp", stamp)
     if library.MANIFEST_PATH.exists():
         _place_copy(library.MANIFEST_PATH, dst / "library_manifest.json")
     icons, keep = {}, set()
@@ -481,8 +512,23 @@ def write_backup(settings) -> "Path | None":
     _prune(dst / "filter_icons", keep)
     _write_json(dst / "backup.json", {"format": FORMAT, "id": settings.friends.my_id,
                                       "name": settings.friends.name or settings.friends.my_id,
-                                      "updated": datetime.now(timezone.utc).isoformat(), "icons": icons})
+                                      "icons": icons, "db_stamp": stamp})
     return dst
+
+
+BACKUP_DB_EVERY = 15 * 60
+
+
+def _db_stamp(path: Path) -> str:
+    """Changes whenever the database does (its WAL file counts: writes land there first)."""
+    parts = []
+    for p in (path, path.with_name(path.name + "-wal")):
+        try:
+            st = p.stat()
+            parts.append(f"{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            parts.append("-")
+    return "/".join(parts)
 
 
 def _place_copy(src: Path, dst: Path) -> None:
@@ -490,7 +536,7 @@ def _place_copy(src: Path, dst: Path) -> None:
     if _same(src, dst):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    tmp = _tmp_for(dst)
     shutil.copy2(src, tmp)
     os.replace(tmp, dst)
 

@@ -130,7 +130,7 @@ class FriendsSettingsPage(QWidget):
             self.status_label.setText("Choose the shared folder first.")
             return
         self.status_label.setText("Updating…")
-        sync().publish_now()
+        sync().publish_now(force=True)
 
     def _on_status(self, msg: str) -> None:
         try:
