@@ -84,6 +84,7 @@ class Preset:
     texture: str = ""                # an optional texture this theme offers (Settings > "Paper Texture"): "paper"
     thumb: str = ""                  # how card thumbnails are treated: "" = as they are, "halftone" = newsprint
     font_masthead: str = ""          # title_style "masthead": the header's title face
+    tab_style: str = ""              # sidebar + Local/Uploaded buttons: "" = filled boxes, "ink" = hollow inked boxes
 
 
 def _g(**kw):
@@ -355,7 +356,7 @@ _add(Preset(
     text="#161513", text_outline="#f3eee2", text_outline_width=0.0, muted="#5d574c", icon="#161513",
     highlight="#b3261e", border="", border_width=0.0,
     unedited=("#b3261e", "#b3261e"), selected=("#161513", "#161513"), page_border=("#161513", "#161513"),
-    radius=0, tab_fg="#f3eee2",
+    radius=0, tab_fg="#161513", tab_style="ink",
     font_body="Tinos", font_display="Playfair Display AG", display_weight=700, nav_font="Oswald AG",
     font_masthead="UnifrakturMaguntia",
     glyphs=_g(**{"library.png": ("❡", SYM), "editor.png": ("✎", SYM), "settings.png": ("☰", SYM),
@@ -374,7 +375,7 @@ _add(Preset(
               shadow="#000000b0",
               text="#e9e3d5", text_outline="#141311", muted="#a59d8c", icon="#e9e3d5", highlight="#d9544a",
               unedited=("#d9544a", "#d9544a"), selected=("#e9e3d5", "#e9e3d5"), page_border=("#e9e3d5", "#e9e3d5"),
-              tab_fg="#141311", btn_fill="#141311", btn_line="#e9e3d5", backdrop="newsprint_dark",
+              tab_fg="#e9e3d5", btn_fill="#141311", btn_line="#e9e3d5", backdrop="newsprint_dark",
               header_sub="Night Edition · {count} stories"),
 ))
 

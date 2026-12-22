@@ -1781,6 +1781,63 @@ class ThemeHeader(QWidget):
 # ==========================================================================
 # words on nav / tab buttons
 # ==========================================================================
+def _ink_edge(path: QPainterPath, a: QPointF, b: QPointF, rnd: random.Random, wobble: float) -> None:
+    """One hand-ruled side: slightly uneven, overshooting a little at both ends."""
+    dx, dy = b.x() - a.x(), b.y() - a.y()
+    ln = max(1.0, math.hypot(dx, dy))
+    ux, uy = dx / ln, dy / ln
+    nx, ny = -uy, ux
+    over = rnd.uniform(1.0, 3.2)
+    n = max(3, int(ln / 18))
+    for i in range(n + 1):
+        f = i / n
+        off = rnd.uniform(-wobble, wobble) if 0 < i < n else rnd.uniform(-wobble, wobble) * 0.5
+        x = a.x() + dx * f + nx * off + (ux * -over if i == 0 else ux * over if i == n else 0)
+        y = a.y() + dy * f + ny * off + (uy * -over if i == 0 else uy * over if i == n else 0)
+        if i == 0:
+            path.moveTo(x, y)
+        else:
+            path.lineTo(x, y)
+
+
+def paint_ink_box(painter: QPainter, rect: QRectF, ink: QColor, checked: bool, hover: bool,
+                  seed: int, dim: bool = False) -> None:
+    """Newspaper's sidebar / Local-Uploaded buttons: a hollow box ruled in ink
+    on the paper (no fill), each side a little uneven with a faint bleed; the
+    selected one is a double rule, like a boxed headline."""
+    rnd = random.Random(seed)
+    r = rect.adjusted(3.5, 3.5, -3.5, -3.5)
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    a = 150 if dim else 255
+    if checked:
+        wash = QColor(ink)
+        wash.setAlpha(16)
+        painter.fillRect(r, wash)
+    corners = [r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()]
+    path = QPainterPath()
+    for k in range(4):
+        _ink_edge(path, corners[k], corners[(k + 1) % 4], rnd, 0.7)
+    bleed = QColor(ink)
+    bleed.setAlpha(int((70 if hover else 40) * a / 255))
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(bleed, 4.5 if checked else 3.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawPath(path)
+    line = QColor(ink)
+    line.setAlpha(a)
+    painter.setPen(QPen(line, 2.6 if checked else 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawPath(path)
+    if checked:
+        inner = r.adjusted(5, 5, -5, -5)
+        c2 = [inner.topLeft(), inner.topRight(), inner.bottomRight(), inner.bottomLeft()]
+        path2 = QPainterPath()
+        for k in range(4):
+            _ink_edge(path2, c2[k], c2[(k + 1) % 4], rnd, 0.45)
+        painter.setPen(QPen(line, 1.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawPath(path2)
+    painter.restore()
+
+
 def paint_nav_label(painter: QPainter, rect: QRectF, glyph: "QPixmap | None", word: str, color: QColor,
                     glyph_size: int) -> None:
     """A tall sidebar button: glyph near the top, the word running down the

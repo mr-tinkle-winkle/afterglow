@@ -143,6 +143,17 @@ class LibraryTabButton(QAbstractButton):
         ext_x, _ = self._pulse.touching_extension(rect)
         rect = rect.adjusted(0 if round_left else -ext_x, 0, 0 if round_right else ext_x, 0)
 
+        from . import theme_presets
+        p = theme_presets.active()
+        if p is not None and p.tab_style == "ink":
+            # Newspaper: a hollow inked box on the paper instead of a filled one
+            from .theme_fx import paint_ink_box
+            ink = theme_presets._qcolor(p.tab_fg or p.icon)
+            paint_ink_box(painter, QRectF(self.rect()), ink, self.isChecked(), self.underMouse() or self.isDown(),
+                          seed=__import__("zlib").crc32((self._theme_word or self._position or "").encode()), dim=self._loading)
+            self._paint_icon_or_word(painter, p)
+            painter.end()
+            return
         bg = self._theme.turquoise()
         if not self.isChecked():
             bg = bg.darker(140)
@@ -163,8 +174,6 @@ class LibraryTabButton(QAbstractButton):
         else:
             painter.fillRect(rect, bg)
 
-        from . import theme_presets
-        p = theme_presets.active()
         if p is not None and p.btn_line and p.btn_line_w > 0:
             w2 = p.btn_line_w / 2
             inner = rect.adjusted(w2, w2, -w2, -w2)
@@ -176,17 +185,20 @@ class LibraryTabButton(QAbstractButton):
                                                    bottom_right=round_right))
             else:
                 painter.drawRect(inner)
+        self._paint_icon_or_word(painter, p)
+        painter.end()
+
+    def _paint_icon_or_word(self, painter, p) -> None:
+        from . import theme_presets
         if self._theme_word and p is not None and (self._position != "full" or self.height() > self.width() * 1.8):
             from .theme_fx import paint_nav_label
             paint_nav_label(painter, QRectF(self.rect()), self._icon_pixmap, self._theme_word,
                             theme_presets._qcolor(p.tab_fg or p.icon), self._icon_target_size)
-            painter.end()
             return
         scaled = scaled_cached(self._icon_pixmap, self._icon_target_size, self._icon_target_size)
         x = (self.width() - scaled.width()) // 2
         y = (self.height() - scaled.height()) // 2
         painter.drawPixmap(x, y, scaled)
-        painter.end()
 
     def enterEvent(self, event) -> None:
         self.update()
@@ -367,9 +379,14 @@ class _CardGrid(QLayout):
         cell = self._cell_size()
         m = self.contentsMargins()
         x0, y0 = rect.x() + m.left(), rect.y() + m.top()
+        # like QGridLayout did: spare width is shared out between the columns
+        # (each card sits at the left of its column's share)
+        cols = (max(c for _r, c in self._pos) + 1) if self._pos else 1
+        avail = rect.width() - m.left() - m.right() - (cols - 1) * self._hs
+        col_w = max(cell.width(), avail // max(1, cols))
         for item, (r, c) in zip(self._items, self._pos):
             hint = item.sizeHint()
-            item.setGeometry(QRect(x0 + c * (cell.width() + self._hs), y0 + r * (cell.height() + self._vs),
+            item.setGeometry(QRect(x0 + c * (col_w + self._hs), y0 + r * (cell.height() + self._vs),
                                    hint.width(), hint.height()))
 
 
