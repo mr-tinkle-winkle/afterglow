@@ -1122,18 +1122,35 @@ class CardFx(QWidget):
         if et == ev.Type.Resize:
             self.setGeometry(self._card.rect())
         elif et == ev.Type.Show and self._enter_t < 1.0 and self._enter_start is None:
-            now = time.monotonic()
-            if now - _stagger["t"] > 0.25:              # a new batch of cards: restart the stagger
-                _stagger["n"] = 0
-            _stagger["t"] = now
-            self._enter_start = now + min(_stagger["n"], 12) * 0.045
-            _stagger["n"] += 1
-            _get_clock().add(self)
+            # decided once the layout has placed the card: a card that isn't on
+            # screen then (further down a long library) just appears, without an
+            # entrance -- 300 cards all animating at once froze the window
+            if not getattr(self, "_enter_pending", False):
+                self._enter_pending = True
+                QTimer.singleShot(0, self._begin_enter)
         elif et == ev.Type.Enter:
             self._set_hover(1.0)
         elif et == ev.Type.Leave:
             self._set_hover(0.0)
         return False
+
+    def _begin_enter(self) -> None:
+        self._enter_pending = False
+        try:
+            if self._enter_t >= 1.0 or self._enter_start is not None:
+                return
+            if not self._card.isVisible() or self._card.visibleRegion().isEmpty():
+                self._enter_t = 1.0
+                return
+        except RuntimeError:
+            return
+        now = time.monotonic()
+        if now - _stagger["t"] > 0.25:              # a new batch of cards: restart the stagger
+            _stagger["n"] = 0
+        _stagger["t"] = now
+        self._enter_start = now + min(_stagger["n"], 12) * 0.045
+        _stagger["n"] += 1
+        _get_clock().add(self)
 
     def _set_hover(self, target: float):
         if self._p is None or self._p.hover in ("", "none"):

@@ -25,9 +25,28 @@ class LoadingPage(QWidget):
         self._timer.setInterval(16)
         self._timer.timeout.connect(self._spin)
 
+    def host(self, page: QWidget) -> None:
+        """The real page has been built: it fills this slot from now on (the
+        spinner stops for good)."""
+        from PySide6.QtWidgets import QVBoxLayout
+        prev = getattr(self, "_hosted", None)
+        self._hosted = page
+        self._timer.stop()
+        lay = self.layout() or QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        if prev is not None and prev is not page:
+            lay.removeWidget(prev)          # (the caller deletes it)
+        lay.addWidget(page)
+        page.show()
+        self.update()
+
+    def hosted(self):
+        return getattr(self, "_hosted", None)
+
     def showEvent(self, e) -> None:
         super().showEvent(e)
-        self._timer.start()
+        if getattr(self, "_hosted", None) is None:
+            self._timer.start()
 
     def hideEvent(self, e) -> None:
         self._timer.stop()
@@ -38,6 +57,8 @@ class LoadingPage(QWidget):
         self.update()
 
     def paintEvent(self, _e) -> None:
+        if getattr(self, "_hosted", None) is not None:
+            return
         from .theme import Theme, contrast_text
         theme = Theme(config_module.load_readonly().appearance)
         p = QPainter(self)

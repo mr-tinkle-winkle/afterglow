@@ -166,7 +166,7 @@ check(w._editor_page is None, "resizing doesn't build the Editor")
 
 w.settings_nav_btn.click()
 pump(0.6)
-check(w._settings_page is not None and w.stack.currentWidget() is w._settings_page and w.stack.count() == 4,
+check(w._settings_page is not None and w.current_page() is w._settings_page and w.stack.count() == 4,
       "clicking Settings builds it and shows it")
 check(w._editor_page is None, "...without building the Editor")
 sp = w.settings_page
@@ -177,15 +177,16 @@ pump(0.4)
 check(w.settings_page is sp, "the Settings page is built once")
 w.settings_page.rebuild_requested.emit()
 pump(0.3)
-check(w.settings_page is not sp and w.stack.currentWidget() is w.settings_page and w.stack.count() == 4,
+check(w.settings_page is not sp and w.current_page() is w.settings_page and w.stack.count() == 4,
       "Import/Reset still swaps in a fresh Settings page")
 
 w.editor_nav_btn.click()
 pump(0.6)
-check(w._editor_page is not None and w.stack.currentWidget() is w._editor_page and w.stack.count() == 4,
+check(w._editor_page is not None and w.current_page() is w._editor_page and w.stack.count() == 4,
       "clicking Editor builds it and shows it")
-check(w.stack.indexOf(w._editor_page) == _EDITOR_INDEX and w.stack.indexOf(w._settings_page) == _SETTINGS_INDEX,
-      "both pages sit at their fixed stack positions")
+check(w.stack.widget(_EDITOR_INDEX).hosted() is w._editor_page
+      and w.stack.widget(_SETTINGS_INDEX).hosted() is w._settings_page,
+      "both pages sit at their fixed stack positions (inside their slots)")
 check(w._editor_page._neighbor_provider is not None, "the Editor is wired to the Library when it is built")
 w.close()
 

@@ -413,7 +413,18 @@ class MainWindow(QMainWindow):
         threading.Thread(target=_imports, name="afterglow-preload", daemon=True).start()
 
     def _swap_into_stack(self, index: int, page: QWidget) -> None:
+        """A built page goes INTO its slot's stand-in (a LoadingPage, which
+        then just hosts it) rather than replacing the stand-in in the stack:
+        removing a page from the QStackedWidget and making another current
+        cost ~220 ms when Settings opened unbuilt."""
+        from .loading_page import LoadingPage
         old = self.stack.widget(index)
+        if isinstance(old, LoadingPage):
+            old.host(page)
+            return
+        if old is not None and old is not page and hasattr(old, "hosted") and old.hosted() is not None:
+            old.host(page)
+            return
         current = self.stack.currentIndex() == index
         self.stack.insertWidget(index, page)
         self.stack.removeWidget(old)
@@ -455,14 +466,11 @@ class MainWindow(QMainWindow):
         old ones back)."""
         from .settings_page import SettingsPage
         old = self.settings_page
-        idx = self.stack.indexOf(old)
-        current = self.stack.currentWidget() is old
-        self.settings_page = SettingsPage()
-        self.settings_page.rebuild_requested.connect(self._rebuild_settings_page)
-        self.stack.insertWidget(idx, self.settings_page)
-        self.stack.removeWidget(old)
-        if current:
-            self.stack.setCurrentWidget(self.settings_page)
+        new = SettingsPage()
+        new.rebuild_requested.connect(self._rebuild_settings_page)
+        self._settings_page = new
+        self._swap_into_stack(_SETTINGS_INDEX, new)          # replaces `old` inside its slot
+        old.hide()
         old.deleteLater()
 
     # ------------------------------------------------------------ YouTube
@@ -640,6 +648,12 @@ class MainWindow(QMainWindow):
             if key in getattr(self, "_compact_nav", ()):
                 btn.setFixedHeight(icon + 12)
 
+    def current_page(self):
+        """The page on screen: the built page itself, not the slot hosting it."""
+        w = self.stack.currentWidget()
+        hosted = getattr(w, "hosted", None)
+        return (hosted() or w) if callable(hosted) else w
+
     def _on_nav_clicked(self, index: int) -> None:
         if index == _LIBRARY_INDEX:
             # Direct click on Library (not the Editor-redirect case
@@ -668,7 +682,8 @@ class MainWindow(QMainWindow):
             # the already-switched page first.
             # (A page built just now is already current; only an existing one needs it.)
             if self._settings_page is not None:
-                QTimer.singleShot(0, self._settings_page.refresh_dynamic_lists)
+                # after the switch's first frames, not before them
+                QTimer.singleShot(160, self._settings_page.refresh_dynamic_lists)
         # A page not built yet (Settings ~300 ms, the Editor ~100-200 ms): switch to
         # its loading stand-in NOW, and build the page once that is on screen --
         # the click answers at once instead of after the build.

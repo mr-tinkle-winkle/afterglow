@@ -45,11 +45,11 @@ dt = (time.perf_counter() - t0) * 1000
 check(isinstance(w.stack.currentWidget(), LoadingPage) and w._settings_page is None,
       f"a click on Settings switches to its loading stand-in at once ({dt:.0f} ms), before building it")
 pump(1.0)
-check(w._settings_page is not None and w.stack.currentWidget() is w._settings_page, "...then the page replaces it")
+check(w._settings_page is not None and w.current_page() is w._settings_page, "...then the page replaces it")
 w.editor_nav_btn.click()
 check(isinstance(w.stack.currentWidget(), LoadingPage), "same for the Editor")
 pump(1.0)
-check(w._editor_page is not None and w.stack.currentWidget() is w._editor_page, "...built and shown")
+check(w._editor_page is not None and w.current_page() is w._editor_page, "...built and shown")
 w.library_nav_btn.click(); pump(0.3)
 w2 = MainWindow(); w2.resize(1400, 900); w2.show(); pump(7.0)
 check(w2._settings_page is None and w2._editor_page is None, "Preload Pages off: idle time builds nothing")
@@ -67,7 +67,7 @@ check(w.stack.currentIndex() != _SETTINGS_INDEX, "...without leaving the Library
 pump(1.5)
 check(w._editor_page is not None, "...then the Editor")
 t0 = time.perf_counter(); w.settings_nav_btn.click(); app.processEvents()
-check(w.stack.currentWidget() is w._settings_page, "a preloaded page opens straight away")
+check(w.current_page() is w._settings_page, "a preloaded page opens straight away")
 s = config.load()
 from afterglow.gui.settings_page import SettingsPage
 check(hasattr(w._settings_page, "preload_pages_checkbox") and w._settings_page.preload_pages_checkbox.isChecked(),

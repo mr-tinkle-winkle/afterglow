@@ -18,10 +18,10 @@ import traceback
 
 from pathlib import Path
 from .filter_icons import IconStyles, filter_icon
-from PySide6.QtCore import Qt, Signal, QSize, QFileSystemWatcher, QTimer, QRectF
+from PySide6.QtCore import Qt, Signal, QSize, QFileSystemWatcher, QTimer, QRectF, QRect
 from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QPalette
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLineEdit,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLineEdit, QLayout, QWidgetItem,
     QScrollArea, QLabel, QStackedWidget,
     QStyle, QDialog,
     QButtonGroup, QAbstractButton, QApplication,
@@ -270,6 +270,109 @@ class _SelectionClearingContainer(QWidget):
         super().mousePressEvent(event)
 
 
+class _CardGrid(QLayout):
+    """The Library grid: cards at (row, column) cells of one size. A drop-in for
+    the QGridLayout it replaces (addWidget(w, row, col, align), removeWidget,
+    takeAt, indexOf, getItemPosition, spacing / margins; setRowStretch is
+    accepted and unneeded). QGridLayout re-measured every card and ran its
+    row/column distribution for every change: adding cards to a 300-card grid
+    cost more each time (60 -> 360 ms per batch), and showing them all at once
+    froze the window for ~2 s. Here a cell is one card's size hint and every
+    card is simply placed at its cell -- O(cards), no per-card measuring."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items: list = []          # [QLayoutItem]
+        self._pos: list = []            # [(row, col)] alongside
+        self._hs = 0
+        self._vs = 0
+        self._cell = None
+
+    # -- QGridLayout's API, as used
+    def setHorizontalSpacing(self, v: int) -> None:
+        self._hs = int(v)
+        self.invalidate()
+
+    def setVerticalSpacing(self, v: int) -> None:
+        self._vs = int(v)
+        self.invalidate()
+
+    def setRowStretch(self, _row: int, _stretch: int) -> None:
+        pass
+
+    def addWidget(self, w, row: int = 0, col: int = 0, *_align) -> None:
+        self.addChildWidget(w)
+        self._items.append(QWidgetItem(w))
+        self._pos.append((int(row), int(col)))
+        self.invalidate()
+
+    def getItemPosition(self, index: int):
+        r, c = self._pos[index]
+        return r, c, 1, 1
+
+    # -- QLayout
+    def addItem(self, item) -> None:
+        self._items.append(item)
+        self._pos.append((len(self._items) - 1, 0))
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int):
+        if 0 <= i < len(self._items):
+            self._pos.pop(i)
+            item = self._items.pop(i)
+            self.invalidate()
+            return item
+        return None
+
+    def invalidate(self) -> None:
+        self._cell = None
+        super().invalidate()
+
+    def _cell_size(self) -> QSize:
+        if self._cell is None:
+            cell = QSize(0, 0)
+            for item in self._items[:4]:        # cards are made one size; a few is plenty
+                cell = cell.expandedTo(item.sizeHint())
+            self._cell = cell
+        return self._cell
+
+    def _extent(self) -> QSize:
+        cell = self._cell_size()
+        m = self.contentsMargins()
+        if not self._items:
+            return QSize(m.left() + m.right(), m.top() + m.bottom())
+        rows = max(r for r, _c in self._pos) + 1
+        cols = max(c for _r, c in self._pos) + 1
+        return QSize(m.left() + m.right() + cols * cell.width() + (cols - 1) * self._hs,
+                     m.top() + m.bottom() + rows * cell.height() + (rows - 1) * self._vs)
+
+    def sizeHint(self) -> QSize:
+        return self._extent()
+
+    def minimumSize(self) -> QSize:
+        e = self._extent()
+        m = self.contentsMargins()
+        return QSize(m.left() + m.right() + self._cell_size().width(), e.height())
+
+    def expandingDirections(self):
+        return Qt.Orientations(0)
+
+    def setGeometry(self, rect) -> None:
+        super().setGeometry(rect)
+        cell = self._cell_size()
+        m = self.contentsMargins()
+        x0, y0 = rect.x() + m.left(), rect.y() + m.top()
+        for item, (r, c) in zip(self._items, self._pos):
+            hint = item.sizeHint()
+            item.setGeometry(QRect(x0 + c * (cell.width() + self._hs), y0 + r * (cell.height() + self._vs),
+                                   hint.width(), hint.height()))
+
+
 class _VideoGridTab(QWidget):
     edit_requested = Signal(int)
     preview_requested = Signal(object, object)  # video, neighbor_provider
@@ -369,7 +472,7 @@ class _VideoGridTab(QWidget):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.grid_container = _SelectionClearingContainer()
         self.grid_container.background_clicked.connect(self._clear_selection)
-        self.grid_layout = QGridLayout(self.grid_container)
+        self.grid_layout = _CardGrid(self.grid_container)
         # Both driven by the shared "Padding" setting now (previously a
         # hardcoded 2px vertical-only value) -- "adjusts the pixels of
         # padding used everywhere ... such as between video cards", per
@@ -827,6 +930,7 @@ class _VideoGridTab(QWidget):
     # How many cards the first, immediately shown batch of an empty grid has:
     # enough to fill the viewport on a large monitor (5 columns x 3 rows + 1).
     _FIRST_BATCH = 16
+    _SHOW_BATCH = 6
 
     def _build_step(self, generation: int) -> None:
         if generation != getattr(self, "_build_generation", 0) or not self._refresh_in_progress:
@@ -845,14 +949,21 @@ class _VideoGridTab(QWidget):
                     continue            # no deadline until the first screenful exists
                 if time.perf_counter() >= deadline:
                     break
-            # progressive: the first screenful at once, everything else in ONE more
-            # step when it is all built (adding a few cards per slice re-ran the
-            # grid's layout dozens of times: measured 0.6 s extra for 93 clips)
+            # progressive: the first screenful at once; after that, built cards go
+            # into the grid in batches as they're made. (They used to all go in at
+            # the end in ONE step: with 300 clips that single step -- Qt showing,
+            # polishing and laying out ~7,000 widgets -- froze the window for ~2 s.
+            # A batch per slice keeps every step short; the batch is big enough,
+            # SHOW_BATCH, that the grid isn't re-laid-out for every few cards.)
             if progressive and len(self._build_cards) > self._build_shown \
-                    and (self._build_shown == 0 or not self._build_queue):
+                    and (self._build_shown == 0 or not self._build_queue
+                         or len(self._build_cards) - self._build_shown >= self._SHOW_BATCH):
                 self._show_built_so_far()
             if self._build_queue:
-                QTimer.singleShot(0, lambda: self._build_step(generation))
+                # once the first screenful is up, a short gap between steps: clicks,
+                # scrolling and painting get their turn while a big library fills in
+                gap = 8 if (progressive and self._build_shown) else 0
+                QTimer.singleShot(gap, lambda: self._build_step(generation))
                 return
             if progressive:
                 if not self._build_cards:

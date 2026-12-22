@@ -89,7 +89,7 @@ pump(2.5)
 ed = w.editor_page
 ctl = ed.ctl
 view = ed.timeline.view
-check(w._preview_overlay is None and w.stack.currentWidget() is ed and ed.current_video_id == v.id,
+check(w._preview_overlay is None and w.current_page() is ed and ed.current_video_id == v.id,
       "button closes the preview and opens the clip in the Editor")
 p = ctl.project
 check(p is not None and len(p.tracks) == 4 and abs(p.duration - 8) < 0.1,

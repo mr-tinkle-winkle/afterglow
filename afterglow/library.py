@@ -507,7 +507,47 @@ def set_tag_icon(tag_id: int, icon_path: str | None) -> None:
         conn.execute("UPDATE tags SET icon_path = ? WHERE id = ?", (icon_path, tag_id))
 
 
+_tag_cache: dict = {}
+
+
+def _db_state() -> tuple:
+    """Changes whenever the database does (a write lands in the WAL first)."""
+    out = []
+    for path in (db.DB_PATH, db.DB_PATH.with_name(db.DB_PATH.name + "-wal")):
+        try:
+            st = os.stat(path)
+            out.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def _cached_tags(name: str, fn):
+    """The tag look-ups every card makes (icons, outline colours, icon styles)
+    cost a database connection each: 300 cards = 900 queries during a
+    Library build. Cached until the database changes (two stat() calls)."""
+    state = _db_state()
+    hit = _tag_cache.get(name)
+    if hit is not None and hit[0] == state:
+        return dict(hit[1])
+    value = fn()
+    _tag_cache[name] = (state, value)
+    return dict(value)
+
+
 def tag_icons() -> dict[str, str]:
+    return _cached_tags("icons", _tag_icons_query)
+
+
+def tag_icon_styles() -> dict[str, tuple[str, str]]:
+    return _cached_tags("styles", _tag_icon_styles_query)
+
+
+def tag_outline_colors() -> dict[str, str]:
+    return _cached_tags("outlines", _tag_outline_colors_query)
+
+
+def _tag_icons_query() -> dict[str, str]:
     """{tag_name: icon_path} for every tag that has one assigned --
     used to auto-show icons above/below clip thumbnails per the
     Settings > Filters display options."""
@@ -537,7 +577,7 @@ def set_tag_icon_background(tag_id: int, color: str | None) -> None:
         conn.execute("UPDATE tags SET icon_bg = ? WHERE id = ?", (color or None, tag_id))
 
 
-def tag_icon_styles() -> dict[str, tuple[str, str]]:
+def _tag_icon_styles_query() -> dict[str, tuple[str, str]]:
     """{tag_name: (icon_shape or "", icon_bg or "")} for every tag that has either set."""
     with db.get_conn() as conn:
         rows = conn.execute(
@@ -554,7 +594,7 @@ def set_tag_outline_color(tag_id: int, outline_color: str | None) -> None:
         conn.execute("UPDATE tags SET outline_color = ? WHERE id = ?", (outline_color, tag_id))
 
 
-def tag_outline_colors() -> dict[str, str]:
+def _tag_outline_colors_query() -> dict[str, str]:
     """{tag_name: outline_color} for every tag with a per-tag Filter
     Outline color override -- tags not in this dict fall back to the
     global default."""

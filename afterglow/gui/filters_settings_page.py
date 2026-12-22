@@ -630,7 +630,18 @@ class FiltersSettingsPage(QWidget):
                         library.set_tag_category(tag_id, category_id)
                 self._reload_tag_rows()
 
+    @staticmethod
+    def _tags_stamp():
+        try:
+            return (tuple(library.all_tags_with_ids()), tuple(sorted(library.tag_icons().items())),
+                    tuple(sorted(library.tag_outline_colors().items())),
+                    tuple(sorted(library.tag_icon_styles().items())),
+                    tuple(sorted(library.tag_category_ids().items())), tuple(library.all_categories()))
+        except Exception:  # noqa: BLE001
+            return None
+
     def _reload_tag_rows(self) -> None:
+        self._tag_rows_stamp = self._tags_stamp()
         for row in self._tag_rows:
             row.setParent(None)
             row.deleteLater()
@@ -803,8 +814,11 @@ class FiltersSettingsPage(QWidget):
         this page (like the others) is built once at startup and would
         otherwise keep showing whatever filters existed at launch time
         in the tag-icon list and the Auto Add Filter multi-select
-        dropdowns."""
-        self._reload_tag_rows()
+        dropdowns. The rows are rebuilt only when the filters themselves
+        changed (every visit used to rebuild them: ~20 ms of a Settings click)."""
+        stamp = self._tags_stamp()
+        if stamp is None or stamp != getattr(self, "_tag_rows_stamp", None):
+            self._reload_tag_rows()
         for row in self._auto_rows:
             row.filter_select.refresh_options()
         for row in self._storage_rows:
