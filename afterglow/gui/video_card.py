@@ -1008,6 +1008,12 @@ class VideoCard(QWidget):
             painter.end()
             return pixmap
 
+        if theme_fx.sketch_cards():
+            # Newspaper: a sketched ink box on the paper instead of a solid card
+            theme_fx.paint_sketch_card(painter, self.rect(), QRectF(self.video_box.geometry()), selected,
+                                       show_highlight, bool(self._video.favorite), self.video_id)
+            painter.end()
+            return pixmap
         radius = self._appearance.rounded_corner_radius if self._appearance.rounded_corners_enabled else 0
         theme_fx.paint_card_shadow(painter, self.rect(), radius)      # (themes with a drop shadow)
         outer_rect = theme_fx.card_body_rect(self.rect())               # the whole rect unless themed

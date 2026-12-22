@@ -89,6 +89,12 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   title, the friend-card lines (padded so every card is the same height; titles elide instead of
   wrapping), plain rounded card from `_render_friend_background` (selection ring at the edge,
   unedited highlight as a thin ring round the thumbnail); no theme card frames.
+- **Newspaper cards are sketch boxes**: `theme_fx.sketch_cards()` (decor "column") makes
+  `VideoCard._render_background` call `theme_fx.paint_sketch_card` instead of the solid sheet: a
+  faint wash, a two-pass hand-sketched ink outline (`_sketch_box` over `_ink_edge`), pencil hatching
+  in the shadow strip (`_hatch`), a sketched frame round the photo (red ink when unedited), a heavier
+  double outline when selected, a red rule on top for favourites. `info_fill` is clear for it;
+  `FolderCard` uses the same drawing.
 
 ### Faster Settings and page switches; Newspaper paper everywhere (lined / newsprint); Oscilloscope theme
 - **Settings builds lazily** (`SettingsPage`): tabs are `(label, builder)` pairs. Only tab 0 is built

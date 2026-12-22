@@ -105,7 +105,8 @@ _img = QImage(200, 200, QImage.Format_ARGB32); _img.fill(QColor(_np.card_bg))
 _gp = QPainter(_img); theme_fx.paint_paper_grain(_gp, QRectF(0, 0, 200, 200), False); _gp.end()
 check("...and the sheet has grain", len({_img.pixel(x, y) for x in range(0, 200, 5) for y in range(0, 200, 5)}) > 40)
 s.appearance.theme_texture = False; config.save(s)
-check("...without it, the info box is the theme's colour", theme_fx.info_fill(QColor("#f3eee2")).alpha() == 255)
+check("...without it too, the info box is clear (cards are sketched boxes on the paper)",
+      theme_fx.info_fill(QColor("#f3eee2")).alpha() == 0 and theme_fx.sketch_cards())
 
 # halftone thumbnails
 from afterglow.gui import video_card

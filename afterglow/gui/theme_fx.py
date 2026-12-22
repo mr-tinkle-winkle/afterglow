@@ -788,7 +788,7 @@ def info_fill(color: QColor) -> QColor:
     """The info box under a thumbnail: see-through on Newspaper's paper (the
     story's sheet, grain and all, shows through), else the theme's colour."""
     p = tp.active()
-    if p is not None and p.texture and texture_on(p):
+    if p is not None and ((p.texture and texture_on(p)) or p.decor == "column"):
         c = QColor(color)
         c.setAlpha(0)
         return c
@@ -1949,3 +1949,92 @@ def install_backdrop(container: QWidget, viewport: QWidget) -> "_BackdropPainter
     if tp.active() is None:
         return None
     return _BackdropPainter(container, viewport)
+
+
+# ==========================================================================
+# Newspaper: cards as pencil-and-ink sketch boxes on the paper
+# ==========================================================================
+def sketch_cards() -> bool:
+    """Newspaper (decor "column"): cards are drawn as sketched boxes, no fill."""
+    p = tp.active()
+    return p is not None and p.decor == "column"
+
+
+def _sketch_box(painter: QPainter, r: QRectF, ink: QColor, rnd: random.Random, width: float,
+                passes: int = 2, wobble: float = 1.1) -> None:
+    """A box sketched by hand: each pass a slightly different, overshooting outline."""
+    for i in range(passes):
+        path = QPainterPath()
+        jr = r.adjusted(rnd.uniform(-1.2, 1.2), rnd.uniform(-1.2, 1.2), rnd.uniform(-1.2, 1.2), rnd.uniform(-1.2, 1.2))
+        c = [jr.topLeft(), jr.topRight(), jr.bottomRight(), jr.bottomLeft()]
+        for k in range(4):
+            _ink_edge(path, c[k], c[(k + 1) % 4], rnd, wobble)
+        col = QColor(ink)
+        col.setAlpha(int(ink.alpha() * (1.0 if i == 0 else 0.55)))
+        painter.setPen(QPen(col, width if i == 0 else width * 0.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawPath(path)
+
+
+def _hatch(painter: QPainter, area: QRectF, ink: QColor, rnd: random.Random, gap: float = 5.0) -> None:
+    """Quick diagonal pencil hatching filling `area` (the sketched shadow)."""
+    painter.save()
+    painter.setClipRect(area)
+    pen = QPen(ink, 1.0, Qt.SolidLine, Qt.RoundCap)
+    painter.setPen(pen)
+    span = area.width() + area.height()
+    t = -area.height()
+    while t < area.width():
+        x0 = area.left() + t + rnd.uniform(-0.8, 0.8)
+        painter.drawLine(QPointF(x0, area.bottom()), QPointF(x0 + area.height(), area.top()))
+        t += gap + rnd.uniform(-0.6, 0.6)
+    painter.restore()
+    del span
+
+
+def paint_sketch_card(painter: QPainter, rect, video_rect: "QRectF | None", selected: bool,
+                      unedited: bool, favorite: bool, seed: int) -> None:
+    """Newspaper's card: no solid sheet -- a hand-sketched ink box on the paper,
+    hatched pencil shading for its shadow, a sketched frame round the photo.
+    Selected: a heavier double outline; unedited: the photo's frame in red ink;
+    favourite: a red rule across the top."""
+    p = tp.active()
+    if p is None:
+        return
+    rnd = random.Random(int(seed or 0) * 7919 + 17)
+    ink = C(p.text)
+    o = float(p.shadow_offset or 4)
+    body = QRectF(rect).adjusted(3, 3, -3 - o, -3 - o)
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    # pencil shading where the shadow was: right and bottom strips
+    shade = QColor(ink)
+    shade.setAlpha(55)
+    _hatch(painter, QRectF(body.right() + 1, body.top() + o + 2, o + 1, body.height() - 1), shade, rnd)
+    _hatch(painter, QRectF(body.left() + o + 2, body.bottom() + 1, body.width() - 1, o + 1), shade, rnd)
+    # the faintest wash so text stays readable over the ruled lines
+    wash = C(p.card_bg)
+    wash.setAlpha(70)
+    painter.fillRect(body.adjusted(2, 2, -2, -2), wash)
+    # the box itself
+    bleed = QColor(ink)
+    bleed.setAlpha(35)
+    painter.setPen(QPen(bleed, 4.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawRect(body)
+    _sketch_box(painter, body, QColor(ink.red(), ink.green(), ink.blue(), 235), rnd, 1.6 if not selected else 2.6)
+    if selected:
+        _sketch_box(painter, body.adjusted(5, 5, -5, -5), QColor(ink.red(), ink.green(), ink.blue(), 200), rnd,
+                    1.2, passes=1, wobble=0.8)
+    if favorite:
+        red = C(p.highlight)
+        path = QPainterPath()
+        _ink_edge(path, QPointF(body.left() + 10, body.top() + 7), QPointF(body.right() - 10, body.top() + 7), rnd, 0.9)
+        painter.setPen(QPen(red, 2.4, Qt.SolidLine, Qt.RoundCap))
+        painter.drawPath(path)
+    if video_rect is not None and video_rect.width() > 0:
+        v = QRectF(video_rect).adjusted(2, 2, -2, -2)
+        if unedited:
+            red = C(p.highlight)
+            _sketch_box(painter, v, red, rnd, 2.6, passes=2, wobble=0.9)
+        else:
+            _sketch_box(painter, v, QColor(ink.red(), ink.green(), ink.blue(), 190), rnd, 1.2, passes=2, wobble=0.8)
+    painter.restore()

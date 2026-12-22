@@ -73,9 +73,18 @@ class FolderCard(QWidget):
         tab.addRoundedRect(QRectF(r.left(), r.top(), tw, tab_h + rr), min(rr, 8), min(rr, 8))
         shape = path.united(tab)
         accent = theme.accent()
-        g.fillPath(shape, bg)
-        g.setPen(QPen(accent.lighter(130) if accent.lightness() < 128 else accent.darker(115), 2))
-        g.drawPath(shape)
+        from . import theme_fx
+        if theme_fx.sketch_cards():
+            # Newspaper: the folder sketched in ink like the clip cards
+            import zlib
+            theme_fx.paint_sketch_card(g, self.rect(), None, self.underMouse(), False, False,
+                                       zlib.crc32(self.name.encode()))
+            bg = QColor(bg)
+            bg.setAlpha(0)
+        else:
+            g.fillPath(shape, bg)
+            g.setPen(QPen(accent.lighter(130) if accent.lightness() < 128 else accent.darker(115), 2))
+            g.drawPath(shape)
         # the mosaic, where a clip card has its thumbnail
         full = _vc.THUMB_SIZE
         # mosaic + name + count, centred in the body; the mosaic shrinks to fit a short card
