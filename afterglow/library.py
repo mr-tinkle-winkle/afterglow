@@ -1353,6 +1353,17 @@ def clear_edit_backups(keep_filters=()) -> dict:
             continue
         freed["count"] += 1
         freed["bytes"] += size
+    # the Editor's sped-up preview copies (nle/speed_proxy.py) are only a cache
+    try:
+        from .nle import speed_proxy
+        for pth in speed_proxy.CACHE_DIR.glob("*.mp4"):
+            try:
+                freed["bytes"] += pth.stat().st_size
+            except OSError:
+                pass
+        speed_proxy.clear()
+    except Exception:  # noqa: BLE001
+        pass
     return freed
 
 

@@ -131,6 +131,9 @@ class Renderer:
         # return the newest frame they reach in time instead of every frame
         # exactly (media.VideoSource.frame_at). None = exact (export, scrubbing).
         self.decode_budget: "float | None" = None
+        # The Editor preview sets this: sped-up parts get a pre-rendered sped-up
+        # copy (nle/speed_proxy.py), read while playing (decode_budget set).
+        self.speed_proxies = False
 
     def close(self) -> None:
         for v in self._video.values():
@@ -159,10 +162,16 @@ class Renderer:
                 img = QImage(part.source)
                 self._images[part.source] = img
             return None if img.isNull() else img
-        src = self._source(part.source)
+        st = part.source_time(local)
+        src_path = part.source
+        if self.speed_proxies and part.kind == KIND_AV:
+            from . import speed_proxy
+            proxy = speed_proxy.lookup(part)        # (starts making it if there's none yet)
+            if proxy is not None and self.decode_budget is not None:
+                src_path, st = proxy, speed_proxy.proxy_time(part, st)
+        src = self._source(src_path)
         if src is None:
             return None
-        st = part.source_time(local)
         if part.kind == KIND_GIF and part.source_duration > EPS:
             st = st % part.source_duration     # GIFs loop for as long as the segment lasts
         frame = src.frame_at(st, self.decode_budget)
@@ -172,7 +181,7 @@ class Renderer:
         scale = min(1.0, max(need_w / max(src.width, 1), need_h / max(src.height, 1)))
         dw = max(2, int(math.ceil(src.width * scale / 2) * 2))
         dh = max(2, int(math.ceil(src.height * scale / 2) * 2))
-        key = (part.source, frame.pts, dw, dh)
+        key = (src_path, frame.pts, dw, dh)
         img = self._frames.get(key)
         if img is None:
             img = media.frame_to_qimage(frame, dw, dh)

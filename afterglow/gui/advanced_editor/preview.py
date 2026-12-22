@@ -809,6 +809,18 @@ class PreviewPanel(QWidget):
         self.time_label = QLabel("0:00.00 / 0:00.00")
         self.time_label.setStyleSheet(f"QLabel {{ color: {text_c}; font-family: monospace; }}")
         row.addWidget(self.time_label)
+        # nle/speed_proxy.py: shown while a sped-up part's smooth-playback copy is being made
+        self.proxy_label = QLabel("Preparing smooth playback…")
+        self.proxy_label.setToolTip("A sped-up copy of the sped-up parts is being made so they play smoothly. "
+                                    "Until it's ready they play from the original (choppier). "
+                                    "Export always uses the original.")
+        self.proxy_label.setStyleSheet(f"QLabel {{ color: {text_c}; font-size: 11px; }}")
+        self.proxy_label.setVisible(False)
+        row.addWidget(self.proxy_label)
+        self._proxy_timer = QTimer(self)
+        self._proxy_timer.setInterval(500)
+        self._proxy_timer.timeout.connect(self._sync_proxy_label)
+        self._proxy_timer.start()
         row.addStretch(1)
         btn("to_start", "Go to start (Home)", lambda: self.seek(0.0))
         btn("step_back", "Previous frame (,)", lambda: self.ctl.step_playhead(frames=-1))
@@ -859,6 +871,7 @@ class PreviewPanel(QWidget):
             self.renderer = None
         if p is not None and self.renderer is None:
             self.renderer = nle_render.Renderer(p)
+            self.renderer.speed_proxies = True     # sped-up parts play from a sped-up copy
             self.overlay_btn.blockSignals(True)
             self.overlay_btn.setChecked(bool(p.overlay_visible_by_default))
             self.overlay_btn.blockSignals(False)
@@ -914,6 +927,19 @@ class PreviewPanel(QWidget):
             self.canvas.image = None
         self.canvas.update()
         self._update_time()
+
+    def _sync_proxy_label(self) -> None:
+        from ...nle import speed_proxy
+        p = self.ctl.project
+        if p is not None and self.renderer is not None and not self._playing:
+            # every sped-up part in the project, not just the one under the playhead
+            for seg in p.all_segments():
+                for part in seg.parts:
+                    if part.kind == "av" and speed_proxy.wanted(part):
+                        speed_proxy.lookup(part)
+        busy = speed_proxy.pending() > 0 and self.renderer is not None
+        if busy != self.proxy_label.isVisible():
+            self.proxy_label.setVisible(busy)
 
     def _update_time(self) -> None:
         p = self.ctl.project

@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 77 suites pass (`test_speed_playback`, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 77 suites pass (`test_speed_playback` -- now with speed proxies --, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -99,6 +99,17 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   frame. `Renderer.decode_budget` is set to `PLAY_DECODE_BUDGET` (22 ms) only while the preview
   plays; stop() clears it and re-renders the exact frame. Export and scrubbing stay exact. Same clip:
   ~25-30 fps, < 75 ms worst (2-core sandbox). Test: `test_speed_playback`.
+- **Speed proxies** (`nle/speed_proxy.py`): the decode budget alone wasn't enough for 1440p120 at 5x
+  (600 source frames/s). A part with speed >= `SPEED_MIN` (1.25) gets a sped-up copy of its source
+  range made once in the background by ffmpeg (`setpts=(PTS-STARTPTS)/speed`, `fps=60`, height <= 1080,
+  ultrafast/fastdecode, keyframe every 0.5 s, no audio) in ~/.cache/afterglow/speed_proxies, named by
+  source path/size/mtime + range + speed (edits make a new one, undo finds the old one; trimmed to 60
+  files / 6 GiB; Clear Edit Backups clears them). `Renderer.speed_proxies` (only the Editor preview
+  sets it) asks for them; frames come from the proxy only while playing (`decode_budget` set), at
+  `proxy_time = (source_t - src_in) / speed`; paused frames, scrubbing and export use the original.
+  The preview's transport row shows "Preparing smooth playback…" while one is being made; its 500 ms
+  timer also requests proxies for every sped-up part in the project. 1440p120 at 5x, 30 s source
+  (2-core sandbox): built in ~14 s, then 61 fps with exact frames.
 - **Text transitions by unit**: `TextStyle.type_unit` ("letter" | "word": `_snap_to_word` keeps
   only whole words while typing/deleting) and `TextStyle.delay_unit` ("" words-then-letters | "word"
   whole words | "letter" every letter evenly: `_fade_letters`; `_fade_chars(whole=True)` for word

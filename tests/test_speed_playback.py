@@ -58,5 +58,52 @@ r.decode_budget = None
 f_img = r.frame(1.234, 640, 360)
 check(not f_img.isNull(), "exact frame again when stopped")
 r.close()
+
+# speed proxies: a sped-up copy made once, read while playing; never for export / paused
+from afterglow.nle import speed_proxy
+speed_proxy.CACHE_DIR = __import__("pathlib").Path(d) / "proxies"
+part = next(iter(p.all_segments())).parts[0]
+r = render.Renderer(p)
+r.frame(1.0, 640, 360)
+check(not speed_proxy.CACHE_DIR.exists() or not list(speed_proxy.CACHE_DIR.glob("*.mp4")),
+      "an export / plain Renderer makes no proxy")
+r.speed_proxies = True
+r.frame(1.0, 640, 360)                       # asks for it
+end = time.time() + 120
+while speed_proxy.lookup(part) is None and time.time() < end:
+    time.sleep(0.2)
+proxy = speed_proxy.lookup(part)
+check(proxy is not None and os.path.getsize(proxy) > 0, "the sped-up copy is made in the background")
+src = media.VideoSource(proxy)
+import av
+with av.open(proxy) as _c:
+    _pd = float(_c.duration / av.time_base)
+check(abs(_pd - part.duration) < 0.15, f"...as long as the part plays ({_pd:.2f} vs {part.duration:.2f})")
+check(src.height <= speed_proxy.PROXY_HEIGHT, "...at preview size")
+src.close()
+check(r.frame(1.0, 640, 360) is not None and (proxy not in r._video), "paused: still the original")
+r.decode_budget = 0.022
+r.frame(1.0, 640, 360)
+check(proxy in r._video, "playing: frames come from the copy")
+t0 = time.perf_counter(); worst = 0.0; n = 0
+while time.perf_counter() - t0 < min(2.5, p.duration):
+    t = time.perf_counter() - t0
+    a = time.perf_counter(); r.frame(t, 640, 360); dt = time.perf_counter() - a
+    worst = max(worst, dt); n += 1
+    time.sleep(max(0.0, 0.016 - dt))
+check(worst < 0.1, f"...smoothly ({n / 2.5:.0f} fps, {worst * 1000:.0f} ms worst)")
+# the frame drawn while playing matches the original's (same moment, smaller picture)
+from PySide6.QtGui import QImage
+r.decode_budget = 0.022
+a_img = r.frame(1.5, 320, 180).convertToFormat(QImage.Format_RGB888)
+r.decode_budget = None
+b_img = r.frame(1.5, 320, 180).convertToFormat(QImage.Format_RGB888)
+import numpy as np
+def arr(img):
+    ptr = img.constBits(); return np.frombuffer(ptr, np.uint8, img.sizeInBytes()).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 3].astype(int)
+diff = np.abs(arr(a_img) - arr(b_img)).mean()
+check(diff < 12, f"...showing the same moment as the original ({diff:.1f} mean diff)")
+r.close()
+check(speed_proxy.clear() >= 1, "Clear Edit Backups also clears the copies")
 print("ALL PASS" if not fails else f"{len(fails)} FAIL")
 sys.exit(1 if fails else 0)
