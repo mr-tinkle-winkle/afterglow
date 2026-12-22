@@ -361,6 +361,12 @@ class AppearanceSettings:
     # length + filter names; no action buttons or filter icons (the right-click
     # menu still has everything). Overrides the Library's Info / filter-icon options.
     simple_cards: bool = False
+    # ...and with it, the exact card a friend's library uses (gui/friends_page.py
+    # FriendClipCard): plain card, thumbnail, title, the friend-card info lines
+    simple_cards_friend_layout: bool = False
+    # A friend's library (and the friend layout above): just "length   filters"
+    # under the title; off: length, size and date, then the filters (gui/friend_card_text.py)
+    simple_friend_cards: bool = False
     # Ctrl+scroll in the Library (and a friend's library): card size, 1.0 = the normal size
     card_zoom: float = 1.0
     # File sizes in KiB / MiB / GiB (1024s); off: KB / MB / GB (1000s) -- afterglow/units.py

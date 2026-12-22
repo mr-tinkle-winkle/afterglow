@@ -136,7 +136,8 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE clip_configs ADD COLUMN {col} {ddl}")
     if not _has_column(conn, "tags", "outline_color"):
         conn.execute("ALTER TABLE tags ADD COLUMN outline_color TEXT")
-    for col, ddl in (("icon_shape", "TEXT"), ("icon_bg", "TEXT"), ("last_used_at", "REAL")):
+    for col, ddl in (("icon_shape", "TEXT"), ("icon_bg", "TEXT"), ("last_used_at", "REAL"),
+                     ("is_folder", "INTEGER NOT NULL DEFAULT 0")):   # a Clip Folder (library.folder_names)
         if not _has_column(conn, "tags", col):
             conn.execute(f"ALTER TABLE tags ADD COLUMN {col} {ddl}")
     for col, ddl in (

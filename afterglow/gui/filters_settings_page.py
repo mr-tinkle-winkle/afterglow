@@ -70,7 +70,7 @@ class _TagIconRow(QFrame):
     def __init__(self, tag_id: int, tag_name: str, icon_path: str | None,
                  category_id: int | None, categories: list[tuple[int, str]],
                  outline_color: str | None = None, icon_shape: str = "", icon_bg: str = "",
-                 crop_all: str = "", parent=None):
+                 crop_all: str = "", is_folder: bool = False, parent=None):
         super().__init__(parent)
         self.tag_id = tag_id
         self.tag_name = tag_name
@@ -146,9 +146,20 @@ class _TagIconRow(QFrame):
         self.set_crop_all(self.crop_all, refresh=False)
         self._update_bg_placeholder()
 
+        # Clip Folder: the Library bundles this filter's clips into one folder card
+        self.folder_check = CustomCheckBox("Clip Folder")
+        self.folder_check.setChecked(bool(is_folder))
+        self.folder_check.setToolTip("Bundle every clip with this filter into one folder in the Library")
+        self.folder_check.toggled.connect(self._store_folder)
+        row.addWidget(self.folder_check)
+
         rename_btn = CustomButton("Rename")
         rename_btn.clicked.connect(self._rename)
         row.addWidget(rename_btn)
+
+    def _store_folder(self, on: bool) -> None:
+        library.set_tag_folder(self.tag_id, on)
+        _notify_filter_display_changed(self)
 
     def _populate_category_combo(self, categories: list[tuple[int, str]], selected_id: int | None) -> None:
         self.category_combo.blockSignals(True)
@@ -636,7 +647,7 @@ class FiltersSettingsPage(QWidget):
             return (tuple(library.all_tags_with_ids()), tuple(sorted(library.tag_icons().items())),
                     tuple(sorted(library.tag_outline_colors().items())),
                     tuple(sorted(library.tag_icon_styles().items())),
-                    tuple(sorted(library.tag_category_ids().items())), tuple(library.all_categories()))
+                    tuple(sorted(library.tag_category_ids().items())), tuple(library.all_categories()), tuple(library.folder_names()))
         except Exception:  # noqa: BLE001
             return None
 
@@ -652,11 +663,13 @@ class FiltersSettingsPage(QWidget):
         category_ids = library.tag_category_ids()
         categories = library.all_categories()
         crop_all = self.crop_all_combo.currentData() or "" if hasattr(self, "crop_all_combo") else ""
+        folders = {f.lower() for f in library.folder_names()}
         for tag_id, tag_name in library.all_tags_with_ids():
             shape, bg = styles.get(tag_name, ("", ""))
             row = _TagIconRow(
                 tag_id, tag_name, icons.get(tag_name), category_ids.get(tag_id), categories,
                 outline_color=outline_colors.get(tag_name), icon_shape=shape, icon_bg=bg, crop_all=crop_all,
+                is_folder=tag_name.lower() in folders,
             )
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._tag_rows.append(row)

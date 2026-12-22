@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 72 suites pass (`test_scope_theme` newest, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 73 suites pass (`test_clip_folders` newest, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,46 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Faster Settings and page switches; Newspaper paper everywhere (lined / newsprint); Oscilloscope theme (newest)
+### No freeze while the Library loads; Clip Folders; ink buttons; your own profile; friend-style cards (newest)
+- **Library loading freeze** (300 clips: one ~2.1 s stall when every card was shown at once) is gone;
+  the stall detector now sees 50-90 ms steps (a few 150-230 ms while thumbnails are made). Causes and
+  fixes: (1) `QGridLayout` re-laid every cell on each insert -> `_CardGrid(QLayout)` in
+  `library_page.py`: one uniform cell (largest sizeHint of the first 4 items), spare width shared
+  between columns, O(1) inserts; (2) cards are shown in batches of `_SHOW_BATCH = 6` as they're built
+  (first 16 eager), 8 ms apart; (3) `CardFx` entrances start a turn later (`_begin_enter`) and are
+  skipped for cards not on screen; (4) `library._cached_tags` caches tag icons / styles / outline
+  colours / folders keyed on the DB + WAL mtime/size (`_db_state`).
+- **Settings click**: built pages are now *hosted inside* their `LoadingPage` stand-in
+  (`LoadingPage.host(page)` / `.hosted()`) instead of swapped into the stack (the removeWidget swap
+  cost ~136 ms). `MainWindow.current_page()` returns the hosted page. Unbuilt Settings ~167 ms,
+  preloaded ~136 ms; what's left is hiding the Library's ~7500 widgets through the Python event
+  filters. `FiltersSettingsPage._tags_stamp()` skips rebuilding filter rows when nothing changed.
+- **Clip Folders**: `tags.is_folder` (db.py migration). `library.folder_names / set_tag_folder /
+  create_folder / move_to_folder (one folder per clip; not an edit) / remove_folder (keeps clips) /
+  rename_folder`. `gui/folder_card.py` `FolderCard`: folder shape, 2x2 thumbnail mosaic (shrinks
+  to fit short cards), name + count; click opens, right-click Rename / Turn Back into a Filter /
+  Remove Folder. `_VideoGridTab._fold` (end of `_query_videos`): inside an open folder only its
+  clips; at the top level with no search / picked filter / stat view, folder clips are grouped
+  into `_pending_groups` and `_sync_folder_cards` (re)makes the folder cards when the groups change.
+  Folder cards sit first in `_CardGrid`; every clearing loop keeps them; `_finish_refresh` sizes
+  them to `_cards[0].sizeHint()`. `folder_bar` ("◀ All Clips  ▸ name · N clips") shows while one is
+  open. Card menu: Move to Folder ▸ (folders, New Folder…, Remove from Folder). Settings > Filters:
+  per-filter "Clip Folder" checkbox. Test: `tests/test_clip_folders.py`.
+- **Newspaper ink buttons**: Preset field `tab_style="ink"`; `theme_fx.paint_ink_box` (jittered,
+  overshooting edges with a faint bleed stroke; double rule when checked), used by the sidebar and
+  the Local/Uploaded tab buttons.
+- **Your own profile in Friends**: `friends.me(settings)` (a `Friend` with `is_me=True` read from your
+  own folder) is listed first, "(you)"; no Save to My Library / Download Filter on it.
+- **Friend card details**: `gui/friend_card_text.lines()` -- length · size · date, then the filters;
+  `appearance.simple_friend_cards` (Settings > Friends, off) keeps the old one-line form.
+  `FriendLibraryView` rebuilds on show if that setting changed.
+- **Simple Cards > Same Layout as Friends** (`appearance.simple_cards_friend_layout`, needs
+  `simple_cards`): `VideoCard._build_friend_layout` -- 8 px margins, 10 px thumbnail corners, bold
+  title, the friend-card lines (padded so every card is the same height; titles elide instead of
+  wrapping), plain rounded card from `_render_friend_background` (selection ring at the edge,
+  unedited highlight as a thin ring round the thumbnail); no theme card frames.
+
+### Faster Settings and page switches; Newspaper paper everywhere (lined / newsprint); Oscilloscope theme
 - **Settings builds lazily** (`SettingsPage`): tabs are `(label, builder)` pairs. Only tab 0 is built
   in `__init__`; `_build_next_tab` builds one more per event-loop turn (QTimer 0) until all are; a
   clicked tab (`_on_tab_clicked`) or `show_tab` builds that one at once. `__getattr__` (reached only

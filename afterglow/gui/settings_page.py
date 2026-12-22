@@ -1000,6 +1000,14 @@ class SettingsPage(QWidget):
             "Library cards like a friend's library: thumbnail, title and one line with the length and "
             "filters. No action buttons or filter icons (right-click a card for everything).")
         form.addRow("Simple Cards:", self.simple_cards_check)
+        self.simple_friend_layout_check = CustomCheckBox()
+        self.simple_friend_layout_check.setChecked(bool(getattr(a, "simple_cards_friend_layout", False)))
+        self.simple_friend_layout_check.setToolTip(
+            "With Simple Cards: the exact card a friend's library uses -- a plain card with the "
+            "thumbnail, title and the same info lines (Settings > Friends > Simple Friend Cards).")
+        self.simple_friend_layout_check.setEnabled(self.simple_cards_check.isChecked())
+        self.simple_cards_check.toggled.connect(self.simple_friend_layout_check.setEnabled)
+        form.addRow("    Same Layout as Friends:", self.simple_friend_layout_check)
 
         self.binary_units_check = CustomCheckBox()
         self.binary_units_check.setChecked(bool(getattr(a, "binary_units", True)))
@@ -1453,6 +1461,7 @@ class SettingsPage(QWidget):
         a.startup_window_mode = self.startup_window_mode_combo.currentData()
         a.merge_library_tabs = self.merge_library_check.isChecked()
         a.simple_cards = self.simple_cards_check.isChecked()
+        a.simple_cards_friend_layout = self.simple_friend_layout_check.isChecked()
         a.binary_units = self.binary_units_check.isChecked()
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()

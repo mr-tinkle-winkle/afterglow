@@ -87,7 +87,14 @@ Ctrl+0 goes back to the normal size.
 
 **Simple Cards** (Settings > General > Appearance) makes Library cards look like a friend's library:
 the thumbnail, the title and one line with the length and filters, without the action buttons or
-filter icons (right-click a card for everything).
+filter icons (right-click a card for everything). With **Same Layout as Friends** ticked under it,
+Library cards are the exact card a friend's library uses.
+
+**Clip Folders**: right-click a clip > **Move to Folder** > a folder or **New Folder…** bundles clips
+into one folder card at the top of the Library; click it to open the folder, **◀ All Clips** to go
+back. A folder is a filter with "Clip Folder" ticked (Settings > Filters), so any filter can become
+one; right-click a folder card to rename it, turn it back into a plain filter, or remove it (the
+clips stay). Searching or picking a filter lists every matching clip, inside folders or not.
 
 A clip's thumbnail can be any frame: **Mark as Thumbnail Frame** in the previewer uses the frame on
 screen, **Thumbnail** in the Advanced Editor uses the frame at the playhead (of the edit, once
@@ -198,7 +205,9 @@ Once a friend's folder shows up, a **Friends** button appears in the sidebar und
 your friends; click one to see their edited clips with their filters. Click a clip to play it (with
 their input overlay; click outside it or press Escape to close); right-click for Copy, Open Location and Save to My Library. Right-click one of
 their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
-Settings > Stats shows each friend's clips.
+Settings > Stats shows each friend's clips. You're at the top of the list too, showing your library
+the way your friends see it. A friend's clip cards show the length, size and date, then the filters;
+Settings > Friends > **Simple Friend Cards** keeps them to one short line.
 
 Clips with the **Exclude from Friends** filter are never shared. Turn on "Exclude New Clips by Default"
 to give every new clip that filter, then remove it from the clips you want to share.

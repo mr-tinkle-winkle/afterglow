@@ -450,6 +450,14 @@ class VideoCard(QWidget):
         self._neighbor_provider = neighbor_provider
         self._theme = Theme(self._appearance)
 
+        # Simple Cards + "Same Layout as Friends": a friend's-library card exactly
+        self._friend_layout = bool(getattr(self._appearance, "simple_cards", False)) and \
+            bool(getattr(self._appearance, "simple_cards_friend_layout", False))
+        if self._friend_layout:
+            self._build_friend_layout(video)
+            self._finish_init(video, font_scale)
+            return
+
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(
             self._appearance.ui_padding, self._appearance.ui_padding,
@@ -686,6 +694,9 @@ class VideoCard(QWidget):
         # regardless of how tall the card ends up being.
         outer_layout.addStretch(1)
 
+        self._finish_init(video, font_scale)
+
+    def _finish_init(self, video, font_scale: float) -> None:
         self.set_font_scale(font_scale)  # sets the title's actual (elided) text too
 
         self.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -697,6 +708,73 @@ class VideoCard(QWidget):
         if theme_presets.active() is not None:
             self.setProperty("video_id", self.video_id)
             self._theme_fx = theme_fx.CardFx(self, favorite=bool(video.favorite))
+
+    def _build_friend_layout(self, video) -> None:
+        """The card gui/friends_page.py's FriendClipCard draws: 8px margins, the
+        thumbnail (10px corners), a bold title, then the friend-card info lines
+        (gui/friend_card_text.py). No icons, no buttons; the menu has everything."""
+        import os
+        from . import friend_card_text
+        self._simple = True
+        self._tag_outline_colors = {}
+        self._icon_styles = IconStyles.load(config_module.load_readonly())
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        self.video_box = QWidget()
+        self.video_box.setFixedSize(THUMB_SIZE)
+        vb = QVBoxLayout(self.video_box)
+        vb.setContentsMargins(0, 0, 0, 0)
+        vb.setSpacing(0)
+        self.thumb_label = QLabel()
+        self.thumb_label.setFixedSize(THUMB_SIZE)
+        self.thumb_label.setAlignment(Qt.AlignCenter)
+        self.thumb_label.setPixmap(self._load_pixmap(video))
+        vb.addWidget(self.thumb_label)
+        self.upload_badge = QLabel(self.thumb_label)
+        self.upload_badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.upload_badge.hide()
+        self.refresh_upload_badge()
+        lay.addWidget(self.video_box)
+
+        self.info_box = QWidget()
+        il = QVBoxLayout(self.info_box)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(6)
+        text_color = QColor(self._appearance.card_text_color)
+        dim = QColor(text_color)
+        dim.setAlpha(175)
+        self.title_label = OutlinedLabel()
+        self.title_label.setWordWrap(False)
+        self.title_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.title_label.setFixedWidth(THUMB_SIZE.width())
+        self.title_label.set_colors(text_color.name(QColor.HexArgb), text_color.name(QColor.HexArgb),
+                                    outline_width=0)
+        tf = self.title_label.font()
+        tf.setBold(True)
+        self.title_label.setFont(tf)
+        self._base_title_pt = tf.pointSizeF() if tf.pointSizeF() > 0 else 9.0
+        self._current_font_scale = 1.0
+        self._full_title_text = ("★ " + video.title) if (video.favorite and not friend_card_text.simple()) \
+            else video.title
+        il.addWidget(self.title_label)
+        try:
+            size = os.stat(video.path).st_size if video.path else 0
+        except OSError:
+            size = 0
+        texts = friend_card_text.lines(video.duration_sec, size, video.created_at, video.tags)
+        want = 1 if friend_card_text.simple() else 2          # every card the same height in the grid
+        texts += [" "] * (want - len(texts))
+        for text in texts:
+            lab = OutlinedLabel(text)
+            lab.setWordWrap(False)
+            lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            lab.set_colors(dim.name(QColor.HexArgb), dim.name(QColor.HexArgb), outline_width=0)
+            lab.setFixedWidth(THUMB_SIZE.width())
+            lab.setText(QFontMetrics(lab.font()).elidedText(text, Qt.ElideRight, THUMB_SIZE.width()))
+            il.addWidget(lab)
+        lay.addWidget(self.info_box)
+        lay.addStretch(1)
 
     def _title_text(self, video: "library.Video") -> str:
         star = theme_presets.word("fav", FAVORITE_STAR)
@@ -780,6 +858,8 @@ class VideoCard(QWidget):
         """Live-updatable independent of set_highlight_enabled -- called
         by the Library's window-size-based scaling (see
         LibraryPage.apply_scale) without needing to rebuild the card."""
+        if getattr(self, "_friend_layout", False):
+            factor = 1.0                     # a friend's card doesn't follow the window size
         self._current_font_scale = factor
         font = self.title_label.font()
         target_pt = self._base_title_pt * factor
@@ -923,6 +1003,10 @@ class VideoCard(QWidget):
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        if getattr(self, "_friend_layout", False):
+            self._render_friend_background(painter, selected, show_highlight)
+            painter.end()
+            return pixmap
 
         radius = self._appearance.rounded_corner_radius if self._appearance.rounded_corners_enabled else 0
         theme_fx.paint_card_shadow(painter, self.rect(), radius)      # (themes with a drop shadow)
@@ -1044,6 +1128,32 @@ class VideoCard(QWidget):
         painter.end()
         return pixmap
 
+    def _render_friend_background(self, painter, selected: bool, show_highlight: bool) -> None:
+        """FriendClipCard's plain rounded card; a selected card gets the selection
+        ring at its edge, an unedited clip a thin highlight ring round the thumbnail."""
+        from PySide6.QtGui import QPainterPath
+        card = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(card, 12, 12)
+        painter.fillPath(path, self._theme.card_background())
+        if show_highlight:
+            ring = QPainterPath()
+            vr = QRectF(self.video_box.geometry())
+            ring.addRoundedRect(vr.adjusted(-3, -3, 3, 3), 12, 12)
+            inner = QPainterPath()
+            inner.addRoundedRect(vr, 10, 10)
+            painter.save()
+            painter.setClipPath(ring.subtracted(inner))
+            painter.drawPixmap(vr.adjusted(-3, -3, 3, 3), self._highlight_pixmap, QRectF(self._highlight_pixmap.rect()))
+            painter.restore()
+        if selected:
+            inner = QPainterPath()
+            inner.addRoundedRect(card.adjusted(3, 3, -3, -3), 9, 9)
+            painter.save()
+            painter.setClipPath(path.subtracted(inner))
+            painter.drawPixmap(self.rect(), self._selected_border_pixmap)
+            painter.restore()
+
     def refresh_upload_badge(self, job=None, lookup: bool = True) -> None:
         from .uploaded_actions import badge_for
         if job is None and lookup:
@@ -1094,6 +1204,8 @@ class VideoCard(QWidget):
         threads, never on the GUI thread (they used to run right here, per
         card, and were most of the time a Library fill took)."""
         radius = self._appearance.rounded_corner_radius if self._appearance.rounded_corners_enabled else 0
+        if getattr(self, "_friend_layout", False):
+            radius = 10                       # FriendClipCard's thumbnail corners
         explicit = None
         cached_path = video.thumb_cache_path
         if cached_path and (self.uploaded_view or video.local_deleted) and Path(cached_path).exists():
@@ -1321,6 +1433,22 @@ class VideoCard(QWidget):
         edited_action.setDefaultWidget(edited_checkbox)
         menu.addAction(edited_action)
 
+        # Clip Folders: bundle the clip(s) into one folder card in the Library
+        try:
+            folder_list = library.folder_names()
+        except Exception:  # noqa: BLE001
+            folder_list = []
+        folder_menu = menu.addMenu("Move to Folder" + (f" ({len(target_ids)})" if multi else ""))
+        folder_actions = {}
+        current_folders = {t.lower() for v in target_videos for t in v.tags} & {f.lower() for f in folder_list}
+        for fname in folder_list:
+            a = folder_menu.addAction(("✓  " if fname.lower() in current_folders else "    ") + fname)
+            folder_actions[a] = fname
+        if folder_list:
+            folder_menu.addSeparator()
+        new_folder_action = folder_menu.addAction("New Folder…")
+        out_of_folder_action = folder_menu.addAction("Remove from Folder") if current_folders else None
+
         copy_action = menu.addAction(f"Copy{count_suffix}")
         # the file(s) in the desktop's file manager, selected (gui/open_location.py)
         location_paths = [v.path for v in target_videos if v.path and Path(v.path).exists()]
@@ -1338,6 +1466,21 @@ class VideoCard(QWidget):
         self.context_menu_closed.emit()
         if chosen == filters_action:
             self._open_filters_panel(self, set(target_ids), at=global_pos)
+            return
+        if chosen in folder_actions:
+            library.move_to_folder(list(target_ids), folder_actions[chosen])
+            self.tags_changed.emit()
+            return
+        if chosen == new_folder_action:
+            from .themed_dialogs import get_text
+            name, ok = get_text(self, "New Clip Folder", "Folder name:")
+            if ok and name.strip():
+                library.move_to_folder(list(target_ids), library.create_folder(name.strip()))
+                self.tags_changed.emit()
+            return
+        if out_of_folder_action is not None and chosen == out_of_folder_action:
+            library.move_to_folder(list(target_ids), None)
+            self.tags_changed.emit()
             return
         if edit_action is not None and chosen == edit_action:
             self.edit_requested.emit(self.video_id)

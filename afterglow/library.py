@@ -547,6 +547,74 @@ def tag_outline_colors() -> dict[str, str]:
     return _cached_tags("outlines", _tag_outline_colors_query)
 
 
+# ---------------------------------------------------------------- Clip Folders
+#
+# A Clip Folder is a filter marked as a folder: its clips are shown in the
+# Library as ONE folder card (opened to see them) instead of loose. A clip is
+# in at most one folder (moving it to another takes it out of the first).
+
+def folder_names() -> list[str]:
+    return list(_cached_tags("folders", _folder_names_query).keys())
+
+
+def _folder_names_query() -> dict:
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT name FROM tags WHERE is_folder = 1 ORDER BY name COLLATE NOCASE").fetchall()
+    return {r["name"]: True for r in rows}
+
+
+def set_tag_folder(tag_id: int, on: bool) -> None:
+    """Make a filter a Clip Folder (or a plain filter again)."""
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET is_folder = ? WHERE id = ?", (1 if on else 0, tag_id))
+    write_library_manifest()
+
+
+def create_folder(name: str) -> str:
+    """A new Clip Folder (or an existing filter of that name, made a folder)."""
+    name = name.strip()
+    if not name:
+        raise LibraryError("A folder needs a name.")
+    create_tag(name)
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET is_folder = 1 WHERE name = ? COLLATE NOCASE", (name,))
+        row = conn.execute("SELECT name FROM tags WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    write_library_manifest()
+    return row["name"] if row else name
+
+
+def move_to_folder(video_ids, folder: "str | None") -> None:
+    """Put clips in `folder` (out of any other folder), or None: out of every folder.
+    Organising, not editing: Unedited stays."""
+    folders = {f.lower() for f in folder_names()}
+    for vid in video_ids:
+        v = get_video(vid)
+        if v is None:
+            continue
+        for t in v.tags:
+            if t.lower() in folders and (folder is None or t.lower() != folder.lower()):
+                remove_tag_from_video(vid, t, user_edit=False)
+        if folder:
+            add_tag_to_video(vid, folder, user_edit=False)
+
+
+def remove_folder(name: str) -> None:
+    """The folder goes away; its clips become loose again (the filter too is removed)."""
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM tags WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if row is not None:
+            conn.execute("DELETE FROM video_tags WHERE tag_id = ?", (row["id"],))
+            conn.execute("DELETE FROM tags WHERE id = ?", (row["id"],))
+    write_library_manifest()
+
+
+def rename_folder(name: str, new_name: str) -> None:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM tags WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    if row is not None:
+        rename_tag(row["id"], new_name)
+
+
 def _tag_icons_query() -> dict[str, str]:
     """{tag_name: icon_path} for every tag that has one assigned --
     used to auto-show icons above/below clip thumbnails per the

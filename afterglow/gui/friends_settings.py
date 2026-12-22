@@ -77,6 +77,14 @@ class FriendsSettingsPage(QWidget):
                                       "that filter are never shared; remove it from a clip to share it.")
         form.addRow("Exclude New Clips by Default:", self.exclude_check)
 
+        self.simple_friend_cards_check = CustomCheckBox()
+        self.simple_friend_cards_check.setChecked(
+            bool(getattr(settings.appearance, "simple_friend_cards", False)))
+        self.simple_friend_cards_check.setToolTip(
+            "A friend's clip cards show just the length and filters under the title. "
+            "Off: the length, size and date, then the filters.")
+        form.addRow("Simple Friend Cards:", self.simple_friend_cards_check)
+
         self.backup_check = CustomCheckBox()
         self.backup_check.setChecked(f.backup)
         self.backup_check.setToolTip("Keep a backup of your settings, library and filter icons in the "
@@ -143,6 +151,7 @@ class FriendsSettingsPage(QWidget):
         f = settings.friends
         before = (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup, f.exclude_by_default)
         f.exclude_by_default = self.exclude_check.isChecked()
+        settings.appearance.simple_friend_cards = self.simple_friend_cards_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()
         f.description = self.desc_edit.text().strip()

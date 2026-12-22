@@ -198,18 +198,24 @@ class FriendClipCard(QWidget):
         self.thumb.setAlignment(Qt.AlignCenter)
         self.thumb.setText("…")
         lay.addWidget(self.thumb)
-        self.title = QLabel(clip.title)
+        from . import friend_card_text
+        star = "★ " if (clip.favorite and not friend_card_text.simple()) else ""
+        self.title = QLabel(star + clip.title)
         self.title.setWordWrap(True)
         f = self.title.font()
         f.setBold(True)
         self.title.setFont(f)
         lay.addWidget(self.title)
-        bits = [b for b in (_fmt_len(clip.duration), ", ".join(clip.tags)) if b]
-        self.meta = QLabel("   ".join(bits))
-        self.meta.setWordWrap(True)
-        lay.addWidget(self.meta)
+        # length / size / date, then the filters (Settings > Friends > Simple Friend Cards: one short line)
+        self.meta_lines = []
+        for text in friend_card_text.lines(clip.duration, clip.size, clip.created_at, clip.tags):
+            lab = QLabel(text)
+            lab.setWordWrap(True)
+            _text_color(lab, True, dim=True)
+            lay.addWidget(lab)
+            self.meta_lines.append(lab)
+        self.meta = self.meta_lines[-1] if self.meta_lines else QLabel("")
         _text_color(self.title, True)
-        _text_color(self.meta, True, dim=True)
         _text_color(self.thumb, True, dim=True)
         if clip.thumb is not None and clip.thumb.exists():
             key = ("friend", str(clip.thumb), clip.thumb.stat().st_mtime_ns)
@@ -378,6 +384,8 @@ class FriendLibraryView(QWidget):
         for c in self._cards:
             c.deleteLater()
         self._cards = []
+        from . import friend_card_text
+        self._built_simple = friend_card_text.simple()
         for clip in sorted(friend.clips, key=lambda c: c.created_at, reverse=True):
             card = FriendClipCard(friend, clip, self)
             card.play_requested.connect(self.play)
@@ -419,6 +427,9 @@ class FriendLibraryView(QWidget):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        from . import friend_card_text
+        if self.friend is not None and getattr(self, "_built_simple", None) != friend_card_text.simple():
+            self.show_friend(self.friend)          # Settings > Friends > Simple Friend Cards changed
         QTimer.singleShot(0, self._apply)          # the grid's real width is known now
 
     def hideEvent(self, e) -> None:

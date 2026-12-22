@@ -441,6 +441,12 @@ class _VideoGridTab(QWidget):
         self._refresh_held = False          # a refresh asked for while a card was being renamed
         self._pool: dict = {}               # video id -> (hidden card, its row): see _plan_cards
         self._pending_signature = None
+        # Clip Folders (gui/folder_card.py): the folder open in this tab (None =
+        # the top level, where each folder is one card), and those cards
+        self._folder: "str | None" = None
+        self._folder_cards: list = []
+        self._folder_sig = None
+        self._pending_groups: dict = {}
 
         outer = QVBoxLayout(self)
 
@@ -534,6 +540,25 @@ class _VideoGridTab(QWidget):
             palette.setColor(widget.backgroundRole(), library_bg)
             widget.setPalette(palette)
         self.scroll.setWidget(self.grid_container)
+        # an open Clip Folder: "◀ All Clips   ▸ <name> · N clips"
+        self.folder_bar = QWidget()
+        fb = QHBoxLayout(self.folder_bar)
+        fb.setContentsMargins(appearance.ui_padding, 6, appearance.ui_padding, 2)
+        from .custom_button import CustomButton as _CB
+        self.folder_back_btn = _CB("◀  All Clips")
+        self.folder_back_btn.clicked.connect(lambda: self.open_folder(None))
+        fb.addWidget(self.folder_back_btn)
+        self.folder_label = QLabel("")
+        _f = self.folder_label.font()
+        _f.setBold(True)
+        _f.setPointSizeF(_f.pointSizeF() * 1.15)
+        self.folder_label.setFont(_f)
+        _pal = self.folder_label.palette()
+        _pal.setColor(QPalette.WindowText, contrast_text(library_bg))
+        self.folder_label.setPalette(_pal)
+        fb.addWidget(self.folder_label, stretch=1)
+        self.folder_bar.setVisible(False)
+        outer.addWidget(self.folder_bar)
         outer.addWidget(self.scroll, stretch=1)
         # the theme's backdrop (static texture + moving layer) under the cards
         self._backdrop = theme_fx.install_backdrop(self.grid_container, self.scroll.viewport())
@@ -864,7 +889,87 @@ class _VideoGridTab(QWidget):
         only = self._only_ids
         if only is not None:
             videos = [v for v in videos if v.id in only]
-        return videos
+        return self._fold(videos)
+
+    def _fold(self, videos: list) -> list:
+        """Clip Folders: inside an open folder, just its clips; at the top level
+        (no search, no filter picked, no stat being shown) each folder's clips
+        are taken out of the list and grouped for its folder card."""
+        self._pending_groups = {}
+        try:
+            folders = {f.lower(): f for f in library.folder_names()}
+        except Exception:  # noqa: BLE001
+            folders = {}
+        if self._folder is not None:
+            key = self._folder.lower()
+            if key not in folders:              # the folder went away
+                self._folder = None
+                self._sync_folder_bar(0)
+            else:
+                inside = [v for v in videos if any(t.lower() == key for t in v.tags)]
+                self._sync_folder_bar(len(inside))
+                return inside
+        if not folders or self.search_edit.text().strip() or self._active_tags or self._only_ids is not None:
+            return videos
+        loose = []
+        groups: dict = {}
+        for v in videos:
+            f = next((folders[t.lower()] for t in v.tags if t.lower() in folders), None)
+            if f is None:
+                loose.append(v)
+            else:
+                groups.setdefault(f, []).append(v)
+        self._pending_groups = dict(sorted(groups.items(), key=lambda kv: kv[0].lower()))
+        return loose
+
+    def open_folder(self, name: "str | None") -> None:
+        """Show one Clip Folder's clips (None: back to all clips)."""
+        self._folder = name
+        self._sync_folder_bar(None)
+        self.scroll.verticalScrollBar().setValue(0)
+        self.refresh()
+
+    def _sync_folder_bar(self, count) -> None:
+        if self._folder is None:
+            self.folder_bar.setVisible(False)
+            return
+        n = "" if count is None else f"   ·   {count} clip{'s' if count != 1 else ''}"
+        self.folder_label.setText(f"▸ {self._folder}{n}")
+        self.folder_bar.setVisible(True)
+
+    def _sync_folder_cards(self) -> None:
+        """(Re)make the folder cards when the folders or what's in them changed."""
+        groups = self._pending_groups
+        sig = (tuple((name, len(vs), tuple(v.id for v in vs[:4])) for name, vs in groups.items()),
+               _video_card_mod.THUMB_SIZE.width(), config_module._stat_key())
+        if sig == self._folder_sig:
+            return
+        self._folder_sig = sig
+        for fc in self._folder_cards:
+            self.grid_layout.removeWidget(fc)
+            fc.hide()
+            fc.deleteLater()
+        self._folder_cards = []
+        self._folders_moved = True
+        if not groups:
+            return
+        from .folder_card import FolderCard
+        size = self._card_size_hint(next(iter(groups.values()))[0])
+        for name, vs in groups.items():
+            fc = FolderCard(name, vs, size, self.grid_container)
+            fc.open_requested.connect(self.open_folder)
+            fc.changed.connect(self.refresh)
+            self._folder_cards.append(fc)
+
+    def _card_size_hint(self, sample_video) -> QSize:
+        """A clip card's size (folder cards are the same size: one grid cell)."""
+        for c in self._cards:
+            return c.sizeHint()
+        probe = self._make_card(sample_video)
+        size = probe.sizeHint()
+        probe.hide()
+        probe.deleteLater()
+        return size
 
     def refresh(self) -> None:
         """Rebuild this tab's cards from a fresh DB query.
@@ -901,6 +1006,7 @@ class _VideoGridTab(QWidget):
         self.loading_changed.emit(True)
         try:
             videos = self._query_videos()
+            self._sync_folder_cards()
         except Exception:
             traceback.print_exc()
             self._finish_refresh()
@@ -1053,20 +1159,25 @@ class _VideoGridTab(QWidget):
         try:
             if self._build_shown == 0:
                 # the first batch: clear whatever the layout still holds, like a full swap
+                keep = set(map(id, self._folder_cards))
                 while self.grid_layout.count():
                     item = self.grid_layout.takeAt(0)
                     widget = item.widget()
-                    if widget:
+                    if widget and id(widget) not in keep:
                         widget.hide()
                         widget.deleteLater()
                 self._cards = []
+                _cols = self._columns_for_width(self.scroll.viewport().width())
+                for i, fc in enumerate(self._folder_cards):
+                    self.grid_layout.addWidget(fc, *divmod(i, _cols), Qt.AlignLeft | Qt.AlignTop)
+                    fc.show()
                 self._selected_ids = set()
                 self._selection_anchor_index = None
                 self._current_columns = self._columns_for_width(self.scroll.viewport().width())
                 self.empty_label.setVisible(False)
                 self.scroll.setVisible(True)
             columns = self._current_columns or 1
-            start = len(self._cards)
+            start = len(self._folder_cards) + len(self._cards)
             for offset, card in enumerate(new):
                 row, col = divmod(start + offset, columns)
                 self.grid_layout.addWidget(card, row, col, Qt.AlignLeft | Qt.AlignTop)
@@ -1122,8 +1233,8 @@ class _VideoGridTab(QWidget):
             self._selected_ids = {i for i in self._selected_ids if i in present}
             self._selection_anchor_index = next(
                 (i for i, c in enumerate(cards) if c.video_id == anchor_id), None) if anchor_id is not None else None
-            self.empty_label.setVisible(len(cards) == 0)
-            self.scroll.setVisible(len(cards) > 0)
+            self.empty_label.setVisible(len(cards) == 0 and not self._folder_cards)
+            self.scroll.setVisible(len(cards) > 0 or bool(self._folder_cards))
             if not unchanged_order:
                 self._relayout(self._current_columns or self._columns_for_width(self.scroll.viewport().width()))
             for card in returning:
@@ -1169,6 +1280,20 @@ class _VideoGridTab(QWidget):
         )
 
     def _finish_refresh(self) -> None:
+        if getattr(self, "_folders_moved", False) or (self._folder_cards and any(
+                self.grid_layout.indexOf(fc) < 0 for fc in self._folder_cards)):
+            self._folders_moved = False
+            self._relayout(self._current_columns or self._columns_for_width(self.scroll.viewport().width()))
+        if self._folder_cards and self._cards:
+            cell = self._cards[0].sizeHint()          # folder cards match the clip cards exactly
+            for fc in self._folder_cards:
+                if fc.size() != cell:
+                    fc.setFixedSize(cell)
+        if self._folder_cards:
+            self.empty_label.setVisible(False)
+            self.scroll.setVisible(True)
+            for fc in self._folder_cards:
+                fc.show()
         self._refresh_in_progress = False
         self.loading_changed.emit(False)
         if self._refresh_pending:
@@ -1223,10 +1348,11 @@ class _VideoGridTab(QWidget):
         self.grid_container.setUpdatesEnabled(False)
         try:
             self._drop_pool()       # a full rebuild: the hidden cards are as out of date as the shown ones
+            keep = set(map(id, self._folder_cards))
             while self.grid_layout.count():
                 item = self.grid_layout.takeAt(0)
                 widget = item.widget()
-                if widget:
+                if widget and id(widget) not in keep:
                     widget.hide()
                     widget.deleteLater()
             self._cards = list(cards)
@@ -1235,8 +1361,8 @@ class _VideoGridTab(QWidget):
             self._selected_ids = set()
             self._selection_anchor_index = None
 
-            self.empty_label.setVisible(len(cards) == 0)
-            self.scroll.setVisible(len(cards) > 0)
+            self.empty_label.setVisible(len(cards) == 0 and not self._folder_cards)
+            self.scroll.setVisible(len(cards) > 0 or bool(self._folder_cards))
             self._relayout(self._columns_for_width(self.scroll.viewport().width()))
         finally:
             self.grid_container.setUpdatesEnabled(True)
@@ -1352,9 +1478,15 @@ class _VideoGridTab(QWidget):
         """Re-flow the existing card widgets into `columns` columns,
         without recreating or re-querying them. Cheap enough to call on
         every resize that actually changes the column count."""
-        for card in self._cards:
-            self.grid_layout.removeWidget(card)
-        for index, card in enumerate(self._cards):
+        if self._folder_cards and self._cards:
+            cell = self._cards[0].sizeHint()          # folder cards match the clip cards exactly
+            for fc in self._folder_cards:
+                if fc.size() != cell:
+                    fc.setFixedSize(cell)
+        for w in list(self._folder_cards) + list(self._cards):
+            self.grid_layout.removeWidget(w)
+        # Clip Folders first, then the clips
+        for index, card in enumerate(list(self._folder_cards) + list(self._cards)):
             row, col = divmod(index, columns)
             # Qt.AlignLeft, not just Qt.AlignTop -- without a horizontal
             # constraint too, a card with nothing else sharing its row
@@ -1391,7 +1523,7 @@ class _VideoGridTab(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         columns = self._columns_for_width(self.scroll.viewport().width())
-        if columns != self._current_columns and self._cards:
+        if columns != self._current_columns and (self._cards or self._folder_cards):
             self._relayout(columns)
 
     def _handle_upload_request(self, video_id: int) -> None:
