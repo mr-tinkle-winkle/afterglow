@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 73 suites pass (`test_clip_folders` newest, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 74 suites pass (`test_random_theme` newest, then `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -89,6 +89,10 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   title, the friend-card lines (padded so every card is the same height; titles elide instead of
   wrapping), plain rounded card from `_render_friend_background` (selection ring at the edge,
   unedited highlight as a thin ring round the thumbnail); no theme card frames.
+- **Random Theme on Launch**: `appearance.random_theme` / `random_theme_pool` (comma-separated ids,
+  "" = all). `gui/random_theme.pick_on_launch()` runs first thing in `gui/main.main()` (before anything
+  reads the theme) and saves the pick; it never repeats the last theme when the pool has more than
+  one. Settings > Theme: checkbox + "Themes (N)…" dialog (`_choose_random_themes`).
 - **Newspaper cards are sketch boxes**: `theme_fx.sketch_cards()` (decor "column") makes
   `VideoCard._render_background` call `theme_fx.paint_sketch_card` instead of the solid sheet: a
   faint wash, a two-pass hand-sketched ink outline (`_sketch_box` over `_ink_edge`), pencil hatching

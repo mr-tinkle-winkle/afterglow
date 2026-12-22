@@ -30,6 +30,12 @@ def _use_system_file_dialogs() -> None:
 
 def main() -> None:
     db.init_db()
+    # Random Theme on Launch: pick before anything reads the theme
+    try:
+        from .random_theme import pick_on_launch
+        pick_on_launch()
+    except Exception:  # noqa: BLE001
+        pass
 
     # (No OpenGL surface format: nothing in the app uses OpenGL any more --
     # the video player renders in software, see gui/mpv_widget.py.)

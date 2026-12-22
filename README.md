@@ -82,6 +82,9 @@ the Local / Uploaded pages.
 Hold Ctrl and scroll over the Library (or a friend's library) to make the cards bigger or smaller;
 Ctrl+0 goes back to the normal size.
 
+**Random Theme on Launch** (Settings > General > Theme): every time afterglow opens it switches to one
+of the themes you tick under **Themes…** (all of them by default), never the same one twice in a row.
+
 **Ibibytes** (Settings > General > Appearance, on by default) shows file sizes in KiB / MiB / GiB
 (1024s); turn it off for KB / MB / GB (1000s).
 

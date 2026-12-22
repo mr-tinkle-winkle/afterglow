@@ -22,7 +22,7 @@ import tomllib
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QLabel, QScrollArea,
+    QLabel, QScrollArea, QGridLayout,
     QComboBox, QStackedWidget, QButtonGroup, QFrame, QSizePolicy,
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QSize
@@ -651,6 +651,22 @@ class SettingsPage(QWidget):
         self.theme_plain_check.setToolTip("Keep the theme's look but use plain words: \"Search\" instead of "
                                           "\"Search the archive\", \"Editor\" instead of \"The Press Room\".")
         form.addRow("Toned Down Text:", self.theme_plain_check)
+        # Random Theme on Launch (gui/random_theme.py)
+        self.random_theme_check = CustomCheckBox()
+        self.random_theme_check.setChecked(bool(getattr(a, "random_theme", False)))
+        self.random_theme_check.setToolTip("Every time afterglow opens, switch to one of the chosen themes "
+                                           "at random (never the same one twice in a row).")
+        self._random_theme_pool = getattr(a, "random_theme_pool", "") or ""
+        self.random_theme_pick_btn = CustomButton("")
+        self.random_theme_pick_btn.setToolTip("Choose which themes it picks from")
+        self.random_theme_pick_btn.clicked.connect(self._choose_random_themes)
+        rnd_row = QHBoxLayout()
+        rnd_row.addWidget(self.random_theme_check)
+        rnd_row.addWidget(self.random_theme_pick_btn)
+        rnd_row.addStretch(1)
+        form.addRow("Random Theme on Launch:", rnd_row)
+        self.random_theme_check.toggled.connect(lambda _on: self._refresh_random_theme_btn())
+        self._refresh_random_theme_btn()
         restart_row = QHBoxLayout()
         self.theme_status = QLabel("")
         self.theme_status.setWordWrap(True)
@@ -669,6 +685,47 @@ class SettingsPage(QWidget):
             w.toggled.connect(self._refresh_theme_controls)
         self._refresh_theme_controls()
         return group
+
+    def _refresh_random_theme_btn(self) -> None:
+        from .random_theme import all_ids
+        chosen = [t for t in self._random_theme_pool.split(",") if t.strip()]
+        n = len(chosen) if chosen else len(all_ids())
+        self.random_theme_pick_btn.setText(f"Themes ({n})…")
+        self.random_theme_pick_btn.setEnabled(self.random_theme_check.isChecked())
+
+    def _choose_random_themes(self) -> None:
+        from .random_theme import all_ids
+        from .themed_dialogs import ThemedDialog
+        from . import theme_presets
+        dlg = ThemedDialog("Random Theme: pick from", self)
+        dlg.lay.addWidget(dlg.label("afterglow opens with one of these, at random.", dim=True))
+        current = {t for t in self._random_theme_pool.split(",") if t.strip()} or set(all_ids())
+        grid = QGridLayout()
+        boxes = {}
+        for i, tid in enumerate(all_ids()):
+            cb = CustomCheckBox(theme_presets.NAMES.get(tid, tid))
+            cb.setChecked(tid in current)
+            grid.addWidget(cb, i // 2, i % 2)
+            boxes[tid] = cb
+        dlg.lay.addLayout(grid)
+        sel = QHBoxLayout()
+        all_btn = CustomButton("All")
+        none_btn = CustomButton("None")
+        all_btn.clicked.connect(lambda: [b.setChecked(True) for b in boxes.values()])
+        none_btn.clicked.connect(lambda: [b.setChecked(False) for b in boxes.values()])
+        sel.addWidget(all_btn)
+        sel.addWidget(none_btn)
+        sel.addStretch(1)
+        dlg.lay.addLayout(sel)
+        row, _ok = dlg.button_row("Save")
+        dlg.lay.addLayout(row)
+        self._random_theme_dialog = dlg
+        if dlg.exec():
+            picked = [t for t, b in boxes.items() if b.isChecked()]
+            self._random_theme_pool = "" if len(picked) in (0, len(boxes)) else ",".join(picked)
+            self._refresh_random_theme_btn()
+            self._save()
+        self._random_theme_dialog = None
 
     def _theme_choice(self) -> tuple:
         return (self.theme_combo.currentData() or "classic", self.theme_dark_check.isChecked(),
@@ -1466,6 +1523,8 @@ class SettingsPage(QWidget):
         a.theme = self.theme_combo.currentData() or "classic"
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()
+        a.random_theme = self.random_theme_check.isChecked()
+        a.random_theme_pool = self._random_theme_pool
         a.theme_texture = self.theme_texture_check.isChecked()
         a.paper_style = self.paper_style_combo.currentData() or "lined"
         a.theme_plain_text = self.theme_plain_check.isChecked()
