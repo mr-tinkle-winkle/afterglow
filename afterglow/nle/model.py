@@ -158,6 +158,10 @@ class TextStyle:
     # in, if there is one -- and, at the end, starts wobbling before it goes.
     jiggle_in: float = 0.0
     jiggle_out: float = 0.0
+    # What Bounce / Jiggle / Animate in-out / Idle move: "" = the whole text
+    # (and its bubble) as one; "word" / "letter" = each word / letter on its
+    # own, one after another (nle/comic.py unit_motion)
+    motion_unit: str = ""
     # "Animate in" / "Animate out" styles (nle/comic.py ANIM_IN / ANIM_OUT;
     # "" = none) and their lengths in seconds; "Idle" = a loop while it's on
     # screen (comic.IDLES), with a strength and speed multiplier.

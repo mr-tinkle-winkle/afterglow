@@ -136,10 +136,13 @@ def _work() -> None:
                     pass
 
 
-def command(source: str, src_in: float, src_out: float, speed: float, out: str) -> list:
+def command(source: str, src_in: float, src_out: float, speed: float, out: str, hw: bool = False) -> list:
     vf = (f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={PROXY_FPS},"
           f"scale=-2:'min({PROXY_HEIGHT},ih)':flags=fast_bilinear")
-    return ["ffmpeg", "-y", "-v", "error", "-nostdin",
+    # hw: decode on the GPU if there is one (-hwaccel auto; frames come back to
+    # system memory for the filters) -- most of the time goes into decoding
+    # every source frame of a high-fps clip
+    return ["ffmpeg", "-y", "-v", "error", "-nostdin", *(["-hwaccel", "auto"] if hw else []),
             "-ss", f"{src_in:.6f}", "-to", f"{src_out:.6f}", "-i", source,
             "-an", "-sn", "-dn", "-vf", vf,
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "fastdecode", "-crf", "22",
@@ -152,9 +155,14 @@ def _build(key: str, source: str, src_in: float, src_out: float, speed: float) -
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         final = _path(key)
         tmp = final.with_suffix(".part.mp4")
-        r = subprocess.run(command(source, src_in, src_out, speed, str(tmp)),
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
-        if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+        r = None
+        for hw in (True, False):                 # GPU decode first, plain software if that fails
+            r = subprocess.run(command(source, src_in, src_out, speed, str(tmp), hw=hw),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
+            if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+                break
+            tmp.unlink(missing_ok=True)
+        if r is None or r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
             tmp.unlink(missing_ok=True)
             return False
         os.replace(tmp, final)

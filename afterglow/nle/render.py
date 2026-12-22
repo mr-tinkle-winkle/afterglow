@@ -451,6 +451,9 @@ class Renderer:
                 if abs(msx) < 1e-4 or abs(msy) < 1e-4 or malpha <= 0.001:
                     painter.restore()
                     continue
+            if part.kind == KIND_TEXT:
+                # for Motion by word / letter: how canvas pixels map into the text's own space
+                self._text_frame = (scale * msx, scale * msy, rotation + mrot, cw, ch)
             painter.translate(cw / 2 + x * cw + mdx, ch / 2 + y * ch + mdy)
             painter.rotate(rotation + mrot)
             painter.scale(scale * msx, scale * msy)
@@ -703,8 +706,43 @@ class Renderer:
                 extrusion(path)
                 front(path)
         else:
+            from PySide6.QtGui import QTransform
             n = max(1, len(st.text))
             items = []
+            # Motion by word / letter: each piece's Bounce / Animate / Jiggle / Idle
+            # (comic.unit_motion), in canvas pixels -> brought into the text's space
+            unit = getattr(st, "motion_unit", "") if comic.unit_motion_on(st) else ""
+            unit_of = {}
+            pivots = {}
+            if unit:
+                if unit == "word":
+                    for wi, (first, L) in enumerate(text_words(st.text)):
+                        for k in range(L):
+                            unit_of[first + k] = wi
+                else:
+                    order = [i for i, c in enumerate(st.text) if not c.isspace()]
+                    unit_of = {gi_: k for k, gi_ in enumerate(order)}
+                units_n = max(unit_of.values()) + 1 if unit_of else 1
+                spans = {}
+                for chh, gx, gy, gi in glyphs:
+                    if chh.isspace() or gi not in unit_of:
+                        continue
+                    u_ = unit_of[gi]
+                    x1 = gx + fm.horizontalAdvance(chh)
+                    lo, hi, yy = spans.get(u_, (gx, x1, gy))
+                    spans[u_] = (min(lo, gx), max(hi, x1), yy)
+                for u_, (lo, hi, yy) in spans.items():
+                    pivots[u_] = QPointF((lo + hi) / 2, yy - lay["ascent"] * 0.35)
+                fsx, fsy, frot, fcw, fch = getattr(self, "_text_frame", (1.0, 1.0, 0.0, ch * 16 / 9, ch))
+                rad = math.radians(-frot)
+                cos_, sin_ = math.cos(rad), math.sin(rad)
+                unit_tr = {}
+                for u_ in pivots:
+                    udx, udy, urot, usx, usy, ua = comic.unit_motion(st, u_, units_n, local, duration, fcw, fch)
+                    # a canvas-space offset, seen from inside the rotated, scaled text
+                    lx = (udx * cos_ - udy * sin_) / max(abs(fsx), 1e-6)
+                    ly = (udx * sin_ + udy * cos_) / max(abs(fsy), 1e-6)
+                    unit_tr[u_] = (lx, ly, urot, usx, usy, ua)
             for chh, gx, gy, gi in glyphs:
                 if chh.isspace():
                     continue
@@ -717,12 +755,23 @@ class Renderer:
                 cp.addText(QPointF(gx, gy), lay["font"], chh)
                 cx = gx + fm.horizontalAdvance(chh) / 2
                 cy = gy - lay["ascent"] * 0.35
-                from PySide6.QtGui import QTransform
                 tr = QTransform()
                 tr.translate(cx + ldx, cy + ldy)
                 tr.rotate(lrot)
                 tr.scale(ls, ls)
                 tr.translate(-cx, -cy)
+                if unit and gi in unit_of and unit_of[gi] in unit_tr:
+                    lx, ly, urot, usx, usy, ua = unit_tr[unit_of[gi]]
+                    if ua <= 0.001 or abs(usx) < 1e-4 or abs(usy) < 1e-4:
+                        continue
+                    a *= ua
+                    pv = pivots[unit_of[gi]]
+                    ut = QTransform()
+                    ut.translate(pv.x() + lx, pv.y() + ly)
+                    ut.rotate(urot)
+                    ut.scale(usx, usy)
+                    ut.translate(-pv.x(), -pv.y())
+                    tr = tr * ut
                 items.append((tr.map(cp), a))
             for cp, a in items:                            # all the 3D sides first, then the faces
                 painter.setOpacity(base_opacity * a)
@@ -812,12 +861,16 @@ class Renderer:
                 chunk = np.zeros((ii.shape[0], 2))
                 chunk[ok] = data[ii[ok]]
             else:
-                # Linear-interpolated resample (pitch follows speed).
+                # Linear-interpolated resample (pitch follows speed). Only the
+                # samples this chunk needs are touched (np.interp over the whole
+                # track copied all of it per chunk: ~30 ms per 21 ms of audio at 5x).
                 ok = (idx >= 0) & (idx <= data.shape[0] - 1)
                 chunk = np.zeros((idx.shape[0], 2))
-                base = np.arange(data.shape[0])
-                for c in range(2):
-                    chunk[ok, c] = np.interp(idx[ok], base, data[:, c])
+                x = idx[ok]
+                i0 = np.floor(x).astype(np.int64)
+                i1 = np.minimum(i0 + 1, data.shape[0] - 1)
+                f = (x - i0)[:, None]
+                chunk[ok] = data[i0] * (1.0 - f) + data[i1] * f
             out[pmask] += chunk * (env[pmask] * part.gain)[:, None]
 
 

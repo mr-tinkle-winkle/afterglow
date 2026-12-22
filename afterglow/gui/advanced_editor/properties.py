@@ -559,6 +559,13 @@ class PropertiesPanel(QWidget):
             jout = _spin(0, 30, 0.05, 2, " s")
             jout.setToolTip("Jiggle out: starts wobbling this long before the end (0 = off)")
             jout.valueChanged.connect(lambda v: self._edit("Jiggle out", lambda p: self._set_text(p, jiggle_out=v)))
+            munit = self._combo([("Whole text", ""), ("Per word", "word"), ("Per letter", "letter")])
+            munit.setToolTip("What Bounce, Jiggle, Animate in / out and Idle move: the whole text at once, "
+                             "or each word / letter on its own, one after another")
+            munit.currentIndexChanged.connect(lambda *_: self._once(
+                "Motion by", lambda p: self._set_text(p, motion_unit=munit.currentData())))
+            form2.addRow(self._lbl("Motion by"), munit)
+            self._fields.update(motion_unit=munit)
             form2.addRow(self._lbl("Bounce in"), bin_)
             form2.addRow(self._lbl("Bounce from"), bfrom)
             form2.addRow(self._lbl("Jiggle in"), jin)
@@ -924,6 +931,7 @@ class PropertiesPanel(QWidget):
                 self._fields["effect_color_btn"].set_fill_color(effect_color(st).name())
             self._set("bounce_in", st.bounce_in)
             self._set("bounce_from", st.bounce_from)
+            self._set("motion_unit", getattr(st, "motion_unit", "") or "")
             self._set("jiggle_in", st.jiggle_in)
             self._set("jiggle_out", st.jiggle_out)
             self._set("effect_in", st.effect_in)

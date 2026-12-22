@@ -57,5 +57,51 @@ check(len({round(x, 6) for x in a[0:5]}) == 1 and a[0] <= a[12], "per word out: 
 d = alphas("", 0.3)
 check(d is not None and len({round(x, 3) for x in d[0:5]}) > 1, "default unchanged: letters follow within the word")
 
+# Motion by word / letter: Bounce, Animate in/out, Jiggle, Idle on each piece in turn
+from afterglow.nle import comic
+m = TextStyle(text=TXT, bounce_in=1.0, anim_out="pop", anim_out_dur=1.0, idle="pulse")
+check(m.motion_unit == "", "Motion by: whole text by default")
+check(comic.text_motion(m, 0.3, 10.0, 1920, 1080)[1] != 0.0, "whole text: the element moves")
+for unit in ("word", "letter"):
+    m.motion_unit = unit
+    check(comic.text_motion(m, 0.3, 10.0, 1920, 1080) == (0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
+          f"{unit}: the element itself stays put")
+    check(comic.unit_motion_on(m) and comic.has_letter_motion(m), f"{unit}: drawn piece by piece")
+    n = 3 if unit == "word" else 13
+    ys = [abs(comic.unit_motion(m, j, n, 0.3, 10.0, 1920, 1080)[1]) for j in range(n)]
+    check(ys[0] < ys[-1] and ys[-1] == max(ys),
+          f"{unit} bounce: earlier pieces nearer home ({[round(y) for y in ys]})")
+    landed = [comic.unit_motion(m, j, n, 1.0, 10.0, 1920, 1080)[1] for j in range(n)]
+    check(all(abs(y) < 1e-6 for y in landed), f"{unit}: all landed when the bounce ends")
+    sc = [comic.unit_motion(m, j, n, 9.5, 10.0, 1920, 1080)[3] for j in range(n)]
+    check(sc[0] <= sc[-1] and sc[0] < 0.999, f"{unit} pop out: in reading order ({[round(x, 2) for x in sc]})")
+    ph = {round(comic.unit_motion(m, j, n, 5.0, 10.0, 1920, 1080)[3], 4) for j in range(n)}
+    check(len(ph) > 1, f"{unit} idle: pieces out of step")
+
+# and it draws: the words are in different places per unit at mid-bounce
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication
+app = QApplication.instance() or QApplication([])
+from afterglow.nle import save
+from afterglow.nle.model import Project, Track, Segment, Part, KIND_TEXT
+import copy
+proj = Project(width=640, height=360, fps=30)
+seg = Segment(start=0.0, parts=[Part(kind=KIND_TEXT, src_in=0, src_out=4.0, text=TextStyle(text="AAA BBB CCC",
+              font_size=0.15, bounce_in=1.0))])
+proj.tracks = [Track(segments=[seg])]
+imgs = {}
+for unit in ("", "word", "letter"):
+    seg.parts[0].text.motion_unit = unit
+    r = render.Renderer(proj)
+    imgs[unit] = [r.frame(t, 640, 360) for t in (0.45, 2.0)]
+    r.close()
+def ink(img):
+    return sum(1 for x in range(0, img.width(), 4) for y in range(0, img.height(), 4) if img.pixelColor(x, y).value() > 128)
+check(all(ink(imgs[u][1]) > 30 for u in imgs), "all three draw the text once landed")
+check(imgs["word"][0] != imgs[""][0] and imgs["letter"][0] != imgs["word"][0], "...and move differently mid-bounce")
+check(imgs["word"][1] == imgs[""][1] == imgs["letter"][1], "...ending in exactly the same place")
+for u, (a_, b_) in imgs.items():
+    a_.save(f"/tmp/units_{u or 'whole'}_mid.png")
+
 print("ALL PASS" if not fails else f"{len(fails)} FAIL")
 sys.exit(1 if fails else 0)

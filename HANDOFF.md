@@ -99,10 +99,23 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   frame. `Renderer.decode_budget` is set to `PLAY_DECODE_BUDGET` (22 ms) only while the preview
   plays; stop() clears it and re-renders the exact frame. Export and scrubbing stay exact. Same clip:
   ~25-30 fps, < 75 ms worst (2-core sandbox). Test: `test_speed_playback`.
+- **Sped-up audio was the real playback killer**: `Renderer._mix_segment` resampled any part with
+  speed != 1 via `np.interp(idx, np.arange(N), data[:, c])` over the WHOLE track per chunk (copies
+  millions of samples): ~30 ms per 1024-sample (21 ms) chunk on a 90 s clip, so the audio-clocked
+  preview could never keep up. Now direct linear interpolation of only the needed samples
+  (`data[i0] * (1 - f) + data[i1] * f`): 0.1-0.3 ms, identical output (test_speed_playback checks
+  against the old formula). 1440p120 at 5x with audio + proxy: 62 fps, worst tick 31 ms.
+- **Text "Motion by"** (`TextStyle.motion_unit`: "" whole | "word" | "letter"): Bounce, Animate in/out
+  (whole-element styles), Jiggle and Idle run on each word / letter on its own. `comic.text_motion`
+  returns identity for the element; `comic.unit_motion(st, j, n, ...)` remaps time per piece (ins
+  staggered over `UNIT_SPREAD` of the in window in reading order, outs likewise, idles offset by
+  0.12 s / idle_speed per piece) and `_draw_text_body` applies it about each piece's centre (word
+  centre or letter centre), converting canvas-pixel offsets into the text's rotated/scaled space via
+  `Renderer._text_frame`. Bubble, picture and comic effect stay with the element.
 - **Speed proxies** (`nle/speed_proxy.py`): the decode budget alone wasn't enough for 1440p120 at 5x
   (600 source frames/s). A part with speed >= `SPEED_MIN` (1.25) gets a sped-up copy of its source
   range made once in the background by ffmpeg (`setpts=(PTS-STARTPTS)/speed`, `fps=60`, height <= 1080,
-  ultrafast/fastdecode, keyframe every 0.5 s, no audio) in ~/.cache/afterglow/speed_proxies, named by
+  ultrafast/fastdecode, keyframe every 0.5 s, no audio; `-hwaccel auto` first, software if that fails) in ~/.cache/afterglow/speed_proxies, named by
   source path/size/mtime + range + speed (edits make a new one, undo finds the old one; trimmed to 60
   files / 6 GiB; Clear Edit Backups clears them). `Renderer.speed_proxies` (only the Editor preview
   sets it) asks for them; frames come from the proxy only while playing (`decode_budget` set), at

@@ -1248,11 +1248,44 @@ def has_motion(st) -> bool:
                 or getattr(st, "idle", ""))
 
 
-def text_motion(st, local: float, duration: float, cw: float, ch: float) -> "tuple":
+UNIT_SPREAD = 0.6     # share of an in/out window the per-word/letter starts are spread over
+
+
+def unit_motion_on(st) -> bool:
+    """Motion by word / letter (TextStyle.motion_unit) with a motion to run."""
+    return st is not None and getattr(st, "motion_unit", "") in ("word", "letter") and has_motion(st)
+
+
+def unit_motion(st, j: int, n: int, local: float, duration: float, cw: float, ch: float) -> "tuple":
+    """text_motion() for word / letter j of n: each one runs the same Bounce /
+    Animate in / Jiggle, one after another across the in window (reading
+    order), leaves in reading order across the out window, and its Idle runs
+    a little out of step with its neighbours."""
+    w = motion_windows(st, duration)
+    end = w["duration"]
+    in_len = w["lead"] + w["ji"]
+    out_len = max(w["jo"], w["ao"])
+    f = (j / (n - 1)) if n > 1 else 0.0
+    lu = local
+    if in_len > EPS and local < in_len:
+        lu = max(0.0, (local - UNIT_SPREAD * in_len * f) / (1.0 - UNIT_SPREAD))
+        lu = min(lu, in_len + max(0.0, local - in_len))
+    elif out_len > EPS and end > 0 and local > end - out_len:
+        r = end - local
+        ru = max(0.0, (r - UNIT_SPREAD * out_len * (1.0 - f)) / (1.0 - UNIT_SPREAD))
+        lu = end - min(ru, out_len)
+    elif getattr(st, "idle", ""):
+        sp = max(0.05, getattr(st, "idle_speed", 1.0))
+        lu = min(local + j * 0.12 / sp, end - out_len if out_len > EPS else end)
+    return text_motion(st, lu, duration, cw, ch, _unit=True)
+
+
+def text_motion(st, local: float, duration: float, cw: float, ch: float, _unit: bool = False) -> "tuple":
     """(dx, dy, drotation, sx, sy, alpha) to apply to a whole text element
     at element-local time `local`: offsets in canvas pixels, rotation in
-    degrees, scale factors and an opacity multiplier."""
-    if not has_motion(st):
+    degrees, scale factors and an opacity multiplier. With Motion by word /
+    letter the element itself stays put (unit_motion moves the pieces)."""
+    if not has_motion(st) or (not _unit and getattr(st, "motion_unit", "") in ("word", "letter")):
         return 0.0, 0.0, 0.0, 1.0, 1.0, 1.0
     w = motion_windows(st, duration)
     dx = dy = rot = 0.0
@@ -1403,7 +1436,8 @@ def text_motion(st, local: float, duration: float, cw: float, ch: float) -> "tup
 def has_letter_motion(st) -> bool:
     if st is None:
         return False
-    return bool((getattr(st, "anim_in", "") in LETTER_IN and getattr(st, "anim_in_dur", 0.0) > EPS)
+    return bool(unit_motion_on(st)
+                or (getattr(st, "anim_in", "") in LETTER_IN and getattr(st, "anim_in_dur", 0.0) > EPS)
                 or (getattr(st, "anim_out", "") in LETTER_OUT and getattr(st, "anim_out_dur", 0.0) > EPS)
                 or getattr(st, "idle", "") in LETTER_IDLE or getattr(st, "jumble", 0.0) > EPS)
 

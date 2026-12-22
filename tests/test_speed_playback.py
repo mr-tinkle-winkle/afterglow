@@ -105,5 +105,32 @@ diff = np.abs(arr(a_img) - arr(b_img)).mean()
 check(diff < 12, f"...showing the same moment as the original ({diff:.1f} mean diff)")
 r.close()
 check(speed_proxy.clear() >= 1, "Clear Edit Backups also clears the copies")
+
+# sped-up audio: only the samples a chunk needs (np.interp over the whole track per chunk
+# took longer than the audio it made)
+aclip = os.path.join(d, "a.mp4")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=60",
+                "-f", "lavfi", "-i", "sine=f=440:d=60", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
+                "-shortest", aclip], check=True)
+import numpy as np
+pa = save.new_project_for_file(aclip)
+for seg in pa.all_segments():
+    for part in seg.parts:
+        part.speed = 5.0
+ra = render.Renderer(pa)
+ra.audio(0.0, 1024)
+ts = []
+for i in range(30):
+    a = time.perf_counter(); chunk = ra.audio(1.0 + i * 1024 / render.RATE, 1024); ts.append(time.perf_counter() - a)
+check(max(ts) < 0.005, f"5x audio: a chunk takes {max(ts) * 1000:.2f} ms (21 ms of sound)")
+data = render.media.load_audio(aclip)
+part = next(iter(pa.all_segments())).parts[0]
+t0_ = 2.0
+local = t0_ + np.arange(1024) / render.RATE
+idx = (part.src_in + local * 5.0) * render.RATE
+ref = np.stack([np.interp(idx, np.arange(data.shape[0]), data[:, c]) for c in range(2)], axis=1)
+got = ra.audio(t0_, 1024)
+check(np.abs(got - ref * part.gain).max() < 1e-3, "...and it's the same sound as before")
+ra.close()
 print("ALL PASS" if not fails else f"{len(fails)} FAIL")
 sys.exit(1 if fails else 0)
