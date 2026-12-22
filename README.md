@@ -20,11 +20,12 @@ Build order, in progress:
    Tested against a local stand-in for Studio; not yet run against the real YouTube Studio.
 
 ## Themes
-Settings > General > Theme opens a picker with a live preview of each: Synthwave, Phosphor Terminal,
+Settings > Theme opens a picker with a live preview of each: Synthwave, Phosphor Terminal,
 Comic Book, Blueprint, Scrapbook, Sumi Ink, Aero, Grimoire, Brutalist, Observatory, Newspaper,
-Platinum 98, Channel, Fjord, Mocha, Linen (or the classic afterglow look). Each brings its own colours,
+Platinum 98, Channel, Fjord, Mocha, Linen, Oscilloscope (or the classic afterglow look). Each brings its own colours,
 fonts, icons, words, card frames, background and animations; Scrapbook, Aero, Comic Book and Newspaper
-also have a Dark mode, and Newspaper a paper texture (Paper Texture) with each clip on its own sheet. **Toned Down Text** keeps a
+also have a Dark mode, and Newspaper a paper texture across the whole window (Paper Texture: lined
+notebook paper or grainy newsprint) with each clip on its own sheet. **Toned Down Text** keeps a
 theme's look but uses plain words ("Search", "Editor"). Pick one and press **Restart to Apply**. **Theme Animations** turns the moving parts off; they also
 pause by themselves whenever afterglow isn't the focused window (no cost while you're in a game).
 
@@ -129,7 +130,8 @@ Advanced > **Clear Edit Backups** deletes them to free space (the edits stay); t
 should keep theirs. The dialog shows how much space it frees.
 
 ## Speed
-Clicking a page shows it at once, with a loading spinner until it's ready. With **Preload Pages**
+Clicking a page shows it at once, with a loading spinner until it's ready; Settings builds only the
+tab you're looking at first and the others right after. With **Preload Pages**
 (Settings > Advanced > Performance, on by default) afterglow builds Settings, the Editor and Friends in
 the background while it sits idle, so they open instantly.
 

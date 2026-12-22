@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 71 suites pass (`test_card_zoom` newest, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 72 suites pass (`test_scope_theme` newest, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -51,7 +51,44 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Ctrl+scroll card size; Ibibytes (newest)
+### Faster Settings and page switches; Newspaper paper everywhere (lined / newsprint); Oscilloscope theme (newest)
+- **Settings builds lazily** (`SettingsPage`): tabs are `(label, builder)` pairs. Only tab 0 is built
+  in `__init__`; `_build_next_tab` builds one more per event-loop turn (QTimer 0) until all are; a
+  clicked tab (`_on_tab_clicked`) or `show_tab` builds that one at once. `__getattr__` (reached only
+  for missing attributes) builds every tab and looks again, so `self.stats_page`, a test reaching a
+  widget, etc. keep working; `_save` calls `_ensure_all_built()` first. `self._rows` is created by
+  the Clip Options builder. Autosave hooks are attached per tab as it's built.
+  Measured (Aero, 48 clips, not preloaded): click -> first Settings paint 564 ms -> ~130 ms; all tabs
+  built ~430 ms after the click without blocking. Preloading builds Settings 3 s after start without
+  waiting for an idle pointer (it's sliced now).
+- **Tabs split**: Clipping (OBS, clip capture, throttle) / Clip Options / Indicator / Theme / General
+  (appearance, editor) / Filters / Stats / Input Overlay / YouTube / Friends / Advanced. The tab row is
+  a `_TabHeaderScroll` (wheel scrolls it sideways, no scrollbar) so 11 buttons don't set the window's
+  minimum width (906 -> 190 px for the page).
+- **Page switches**: the cross-fade is 120 ms from 40% opacity (OutCubic), was 200 ms from 0; the
+  Library's post-switch refresh runs at 150 ms. Measured per switch: ~10-20 ms in
+  `QStackedWidget.setCurrentIndex` (show events for the page's widgets), first frame ~35-70 ms; a full
+  Library repaint is 2-8 ms in every theme (cards are cached). Settings tab switches 10-55 ms.
+- **Newspaper paper on the whole window**: with Paper Texture on, `MainWindow` sets the central
+  widget's palette brush to `theme_fx.paper_tile()` (a seamless 640 px tile: grain + mottle wrap
+  across the edges via `_tile3` / `_wrap_soften`; fibres drawn wrapped), so the sidebar column,
+  headers, Settings, Editor and Friends sit on paper. **Paper** style (`appearance.paper_style`,
+  Settings > Theme > Paper Texture dropdown): `lined` (default -- ruled lines every 32 px,
+  `paint_ruled_lines`, with a red margin on the Library, light grain) or `newsprint` (the grain,
+  mottle, fibres, aged edges and fold). Story sheets keep their grain either way.
+- **Oscilloscope theme** (`scope`, after Conduit's `ScopeSkin` in conduit_skins.py): colours from it
+  (#020b06 / #03100a / #06180f, phosphor #8dffb0, #39ff88), VT323 + Space Mono (bundled from Conduit's
+  assets, OFL in licenses/). Backdrop `graticule` (static: graticule divisions, centre axes with
+  minor ticks, scanlines, vignette; moving: a trace swept by a glowing beam with phosphor
+  persistence, `_paint_scope_trace`, repaint area in `moving_rects`); enter `crt` (power-on line that
+  opens up and down); hover `trace` (looping: the card's box lights up and a live trace runs along
+  its foot); decor `scope` (corner brackets with glow, a dotted inner box, a "CH A" label; favourites
+  "◆ TRIG" in yellow-green); title style `scope` (glowing VT323 title, readout line, a small live
+  screen). Glyphs: ∿ / ⌁ / ◎, CH1 / CH2, FIND, CPY, DEL, ◆.
+- Tests: `test_scope_theme` (theme, trace repaint area, lined/newsprint tile + seamless, lazy tabs);
+  `test_themes` now 17 themes; `test_new_themes` opens the Theme tab.
+
+### Ctrl+scroll card size; Ibibytes
 - **Card zoom** (`gui/card_zoom.py`, `appearance.card_zoom`, 0.5-2.0, 10% a notch): Ctrl+wheel over
   the Library grid (either tab) or a friend's library; Ctrl+0 resets; plain wheel still scrolls.
   One shared value. `video_card.THUMB_SIZE` is now `BASE_THUMB_SIZE` x zoom (`set_card_zoom`,
