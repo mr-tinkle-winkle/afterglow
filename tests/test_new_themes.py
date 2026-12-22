@@ -141,7 +141,7 @@ from afterglow.gui.main_window import MainWindow
 w = MainWindow(); w.resize(1400, 860); w.show(); pump(1.0)
 w.settings_nav_btn.click(); pump(0.4)
 sp = w.settings_page
-sp.show_tab("General"); pump(0.3)
+sp.show_tab("Theme"); pump(0.3)
 check("Theme is a button that opens previews (the dropdown is hidden)", sp.theme_pick_btn.isVisible()
       and not sp.theme_combo.isVisible())
 seen = {}

@@ -345,6 +345,7 @@ class AppearanceSettings:
     theme_dark: bool = False             # the Dark mode variant, for themes that have one
     theme_plain_text: bool = False       # "Toned Down Text": themes keep their look, with plain words
     theme_texture: bool = True           # the theme's texture, for themes that offer one (Newspaper: paper)
+    paper_style: str = "lined"           # that paper: "lined" (ruled lines + margin) or "newsprint" (grain)
     theme_animations: bool = True        # the theme's moving backdrop and card animations
     # "normal" | "maximized" | "fullscreen" -- replaces the old
     # top-level default_to_fullscreen bool (see load()'s backward-compat

@@ -66,7 +66,7 @@ def reveal_from_point(target_widget: QWidget, origin_global_point: QPoint) -> No
     ScaleRevealOverlay(target_widget, pixmap, origin_local, final_rect)
 
 
-def crossfade_to_index(stack, new_index: int, duration: int = 200) -> None:
+def crossfade_to_index(stack, new_index: int, duration: int = 120) -> None:
     """Fades the NEW page in after switching, rather than grabbing a
     snapshot of the old one and fading that out. The first version of
     this DID grab the old page first -- reported directly as "takes a
@@ -96,8 +96,12 @@ def crossfade_to_index(stack, new_index: int, duration: int = 200) -> None:
     new_widget.setGraphicsEffect(effect)
     anim = QPropertyAnimation(effect, b"opacity", new_widget)
     anim.setDuration(duration)
-    anim.setStartValue(0.0)
+    # From 40%, not 0%, over 120 ms (was 0% over 200 ms): the new page reads on
+    # the very first frame instead of easing in from nothing -- a faster
+    # switch for the eye, with the same one offscreen render.
+    anim.setStartValue(0.4)
     anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.OutCubic)
 
     def _cleanup():
         # Removes the effect entirely once done -- leaving a

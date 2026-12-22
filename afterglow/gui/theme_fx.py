@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QWidget
 from . import theme_presets as tp
 from .rounded_rect import rounded_rect_path
 
-ANIMATED_BACKDROPS = {"synthwave", "phosphor", "aero", "aero_dark", "grimoire", "stars"}
+ANIMATED_BACKDROPS = {"synthwave", "phosphor", "aero", "aero_dark", "grimoire", "stars", "graticule"}
 FPS = 12
 
 
@@ -50,6 +50,38 @@ def _anim_on() -> bool:
 # backdrop
 # ==========================================================================
 _static_cache: dict = {}
+
+
+def paper_style() -> str:
+    """Settings > Theme > Paper: "lined" (ruled notebook lines) or "newsprint" (grain)."""
+    try:
+        from .. import config as config_module
+        v = getattr(config_module.load_raw_appearance(), "paper_style", "lined")
+    except Exception:  # noqa: BLE001
+        v = "lined"
+    return v if v in ("lined", "newsprint") else "lined"
+
+
+LINE_GAP = 32.0             # lined paper: one rule every LINE_GAP px (640 / 32 = 20 per tile: seamless)
+
+
+def paint_ruled_lines(g: QPainter, rect: QRectF, dark: bool, margin_x: "float | None" = None,
+                      top: float = 0.0) -> None:
+    """Ruled lines across `rect` (faint blue on light paper, faint pale on dark)
+    and, at `margin_x`, the red margin line."""
+    rule = C("#6f93c8", 95) if not dark else C("#9fb7e0", 46)
+    g.save()
+    g.setClipRect(rect)
+    g.setPen(QPen(rule, 1.0))
+    y = rect.top() + top + LINE_GAP - ((rect.top() + top) % LINE_GAP)
+    while y < rect.bottom():
+        g.drawLine(QPointF(rect.left(), y + 0.5), QPointF(rect.right(), y + 0.5))
+        y += LINE_GAP
+    if margin_x is not None:
+        g.setPen(QPen(C("#d9534f", 120) if not dark else C("#e07a76", 70), 1.2))
+        g.drawLine(QPointF(margin_x, rect.top()), QPointF(margin_x, rect.bottom()))
+        g.drawLine(QPointF(margin_x + 3, rect.top()), QPointF(margin_x + 3, rect.bottom()))
+    g.restore()
 
 
 def texture_on(p) -> bool:
@@ -76,12 +108,84 @@ def _grain_tile(seed: int = 3, n: int = 192) -> QPixmap:
     rnd = random.Random(seed)
     data = bytes(rnd.randint(96, 160) for _ in range(n * n))
     img = QImage(data, n, n, n, QImage.Format_Grayscale8).copy()
-    # soften: draw it scaled up a little and back, which blurs the pixels into grain
-    small = img.scaled(n // 2, n // 2, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    soft = small.scaled(n, n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    pm = QPixmap.fromImage(soft)
+    # soften: scaled down and back up (a blur) -- on a 3x3 tiling of itself,
+    # then the middle cut out, so the blur wraps and the tile has no seams
+    pm = QPixmap.fromImage(_wrap_soften(img, 2))
     _grain_tiles[(seed, n)] = pm
     return pm
+
+
+def _tile3(img):
+    """`img` tiled 3x3 (for wrap-around filtering)."""
+    from PySide6.QtGui import QImage
+    w, h = img.width(), img.height()
+    out = QImage(3 * w, 3 * h, img.format())
+    g = QPainter(out)
+    for i in range(3):
+        for j in range(3):
+            g.drawImage(i * w, j * h, img)
+    g.end()
+    return out
+
+
+def _wrap_soften(img, k: int):
+    """Blur by scaling down by `k` and back up, wrapping at the edges (seamless)."""
+    w, h = img.width(), img.height()
+    big = _tile3(img)
+    small = big.scaled(3 * w // k, 3 * h // k, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    soft = small.scaled(3 * w, 3 * h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return soft.copy(w, h, w, h)
+
+
+_paper_tiles: dict = {}
+
+
+def paper_tile(base: str, dark: bool, n: int = 640) -> QPixmap:
+    """A seamless square of the Newspaper paper -- `base` with grain, mottle
+    and fibres -- for any background that should be paper rather than a flat
+    colour (the window behind everything: MainWindow sets it as the central
+    widget's palette brush, so the sidebar column, headers and every page
+    that doesn't paint its own background sit on paper)."""
+    key = (base, dark, n, paper_style())
+    pm = _paper_tiles.get(key)
+    if pm is not None:
+        return pm
+    pm = QPixmap(n, n)
+    pm.fill(C(base))
+    g = QPainter(pm)
+    g.setRenderHint(QPainter.Antialiasing)
+    lined = paper_style() == "lined"
+    paint_paper_grain(g, QRectF(0, 0, n, n), dark, strength=0.45 if lined else 0.75)   # calmer than a sheet
+    if lined:
+        paint_ruled_lines(g, QRectF(0, 0, n, n), dark)
+    rnd = random.Random(33)
+    fib = C("#000000", 26) if not dark else C("#ffffff", 16)
+    g.setPen(QPen(fib, 0.8))
+    for _ in range(int(n * n / 2600) if not lined else 0):
+        x, y = rnd.uniform(0, n), rnd.uniform(0, n)
+        a = rnd.uniform(0, math.pi)
+        ln = rnd.uniform(4, 13)
+        path = QPainterPath(QPointF(x, y))
+        path.quadTo(x + math.cos(a) * ln / 2 + rnd.uniform(-2, 2), y + math.sin(a) * ln / 2 + rnd.uniform(-2, 2),
+                    x + math.cos(a) * ln, y + math.sin(a) * ln)
+        for dx in (-n, 0, n):             # drawn wrapped, so fibres cross the edges seamlessly
+            for dy in (-n, 0, n):
+                if dx or dy:
+                    g.drawPath(path.translated(dx, dy))
+        g.drawPath(path)
+    g.end()
+    _paper_tiles[key] = pm
+    return pm
+
+
+def paper_brush_for_app(p) -> "QBrush | None":
+    """The window background as paper, when the active theme has the paper
+    texture switched on; None for a flat colour."""
+    if p is None or p.texture != "paper" or not texture_on(p):
+        return None
+    from PySide6.QtGui import QBrush
+    dark = C(p.app_bg).lightness() < 128
+    return QBrush(paper_tile(p.app_bg, dark))
 
 
 _mottle_tiles: dict = {}
@@ -98,9 +202,9 @@ def _mottle_tile(seed: int = 5, n: int = 640) -> QPixmap:
     k = 10
     data = bytes(rnd.randint(70, 186) for _ in range(k * k))
     img = QImage(data, k, k, k, QImage.Format_Grayscale8).copy()
-    # tile-safe: wrap the edge cells before scaling
-    big = img.scaled(n, n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    pm = QPixmap.fromImage(big)
+    # blown up from a 3x3 tiling of itself, the middle cut out: seamless
+    big = _tile3(img).scaled(3 * n, 3 * n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    pm = QPixmap.fromImage(big.copy(n, n, n, n))
     _mottle_tiles[(seed, n)] = pm
     return pm
 
@@ -121,8 +225,13 @@ def paint_paper_grain(g: QPainter, rect: QRectF, dark: bool, strength: float = 1
 
 
 def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
-    """Newsprint: grain, mottle, fibres, age at the edges and the fold."""
+    """The Library's paper: lined (ruled lines, a red margin, a little grain)
+    or newsprint (grain, mottle, fibres, age at the edges and the fold)."""
     g.fillRect(QRectF(0, 0, w, h), C(base))
+    if paper_style() == "lined":
+        paint_paper_grain(g, QRectF(0, 0, w, h), dark, strength=0.45)
+        paint_ruled_lines(g, QRectF(0, 0, w, h), dark, margin_x=56.0, top=LINE_GAP * 1.5)
+        return
     paint_paper_grain(g, QRectF(0, 0, w, h), dark)
     rnd = random.Random(21)
     fib = C("#000000", 26) if not dark else C("#ffffff", 16)
@@ -146,8 +255,105 @@ def _paint_paper(g: QPainter, w: int, h: int, base: str, dark: bool) -> None:
     g.fillRect(QRectF(0, fy - 18, w, 36), fg)
 
 
+# ---- Oscilloscope (after Conduit's Oscilloscope skin) --------------------
+SCOPE_DIV = 64.0            # one graticule division, px
+SCOPE_PH = "#8dffb0"        # phosphor
+
+
+def _paint_graticule(g: QPainter, w: int, h: int) -> None:
+    """The CRT behind the clips: a dark green screen, a graticule of
+    divisions with minor ticks along the centre axes, scanlines and a
+    vignette -- drawn once per size (the moving trace is paint_backdrop's)."""
+    rg = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.75)
+    rg.setColorAt(0, C("#05180d"))
+    rg.setColorAt(1, C("#020b06"))
+    g.fillRect(QRectF(0, 0, w, h), rg)
+    d = SCOPE_DIV
+    cx, cy = w / 2, h / 2
+    # major divisions, symmetric about the centre
+    g.setPen(QPen(C("#1d5a33", 110), 1.0))
+    k = 0
+    while cx + k * d <= w or cx - k * d >= 0:
+        for x in (cx + k * d, cx - k * d):
+            g.drawLine(QPointF(x, 0), QPointF(x, h))
+        k += 1
+    k = 0
+    while cy + k * d <= h or cy - k * d >= 0:
+        for y in (cy + k * d, cy - k * d):
+            g.drawLine(QPointF(0, y), QPointF(w, y))
+        k += 1
+    # the centre axes, brighter, with five minor ticks per division
+    g.setPen(QPen(C("#2f8a52", 170), 1.2))
+    g.drawLine(QPointF(cx, 0), QPointF(cx, h))
+    g.drawLine(QPointF(0, cy), QPointF(w, cy))
+    tick = d / 5
+    n = int(max(w, h) / tick) + 2
+    for i in range(-n, n + 1):
+        x, y = cx + i * tick, cy + i * tick
+        ln = 5 if i % 5 else 9
+        if 0 <= x <= w:
+            g.drawLine(QPointF(x, cy - ln), QPointF(x, cy + ln))
+        if 0 <= y <= h:
+            g.drawLine(QPointF(cx - ln, y), QPointF(cx + ln, y))
+    # scanlines + vignette
+    for y in range(0, h, 3):
+        g.fillRect(QRectF(0, y, w, 1), C("#000000", 55))
+    vg = QRadialGradient(QPointF(cx, cy), max(w, h) * 0.72)
+    vg.setColorAt(0.55, C("#000000", 0))
+    vg.setColorAt(1.0, C("#000000", 140))
+    g.fillRect(QRectF(0, 0, w, h), vg)
+
+
+def scope_wave(u: float, t: float, seed: float = 0.0) -> float:
+    """The trace's shape at position u (0..1) and time t: -1..1."""
+    ph = t * 2.6 + seed
+    return (0.62 * math.sin(u * 19.0 + ph) + 0.28 * math.sin(u * 47.0 - ph * 1.7)
+            + 0.10 * math.sin(u * 113.0 + ph * 0.5))
+
+
+def _scope_trace_geom(w: float, h: float, t: float):
+    """Where the sweeping trace is: (centre y, amplitude, beam x)."""
+    amp = min(70.0, h * 0.09)
+    sweep = 2.4                                     # seconds per pass
+    beam = ((t % sweep) / sweep) * (w + 120) - 60
+    return h * 0.5, amp, beam
+
+
+def _paint_scope_trace(painter: QPainter, w: float, h: float, t: float) -> None:
+    """A trace swept left to right by the beam, glowing where the beam is and
+    fading behind it (phosphor persistence)."""
+    cy, amp, beam = _scope_trace_geom(w, h, t)
+    step = 6.0
+    tail = w * 0.55
+    x0 = max(0.0, beam - tail)
+    x1 = min(w, beam)
+    if x1 <= x0:
+        return
+    painter.setRenderHint(QPainter.Antialiasing)
+    prev = None
+    x = x0
+    while x <= x1:
+        y = cy + amp * scope_wave(x / max(1.0, w), t * 0.15)
+        if prev is not None:
+            k = 1 - (beam - x) / tail             # 0 at the tail's end .. 1 at the beam
+            a = max(0.0, min(1.0, k)) ** 1.6
+            for wdt, al in ((7.0, 40), (2.2, 210)):
+                painter.setPen(QPen(C(SCOPE_PH, int(al * a)), wdt, Qt.SolidLine, Qt.RoundCap))
+                painter.drawLine(prev, QPointF(x, y))
+        prev = QPointF(x, y)
+        x += step
+    if 0 <= beam <= w:
+        y = cy + amp * scope_wave(beam / max(1.0, w), t * 0.15)
+        glow = QRadialGradient(QPointF(beam, y), 14)
+        glow.setColorAt(0, C("#e8fff0", 230))
+        glow.setColorAt(1, C(SCOPE_PH, 0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(glow)
+        painter.drawEllipse(QPointF(beam, y), 14, 14)
+
+
 def _static_layer(p, size: QSize) -> QPixmap:
-    key = (p.id, p.backdrop, texture_on(p), size.width(), size.height())
+    key = (p.id, p.backdrop, texture_on(p), paper_style(), size.width(), size.height())
     pm = _static_cache.get(key)
     if pm is not None:
         return pm
@@ -183,6 +389,8 @@ def _static_layer(p, size: QSize) -> QPixmap:
             y += hgt
             k += 1
         g.fillPath(path.subtracted(stripes), sun)
+    elif kind == "graticule":
+        _paint_graticule(g, w, h)
     elif kind == "phosphor":
         rg = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.7)
         rg.setColorAt(0, C("#062a10"))
@@ -401,6 +609,8 @@ def paint_backdrop(painter: QPainter, rect: QRectF, p=None, t: "float | None" = 
             a = int(60 + 120 * (0.5 + 0.5 * math.sin(t * rnd.uniform(0.6, 1.6) + i)))
             painter.setBrush(QColor(233, 196, 106, a))
             painter.drawEllipse(QPointF(x, y), 1.4, 1.4)
+    elif kind == "graticule":
+        _paint_scope_trace(painter, w, h, t)
     elif kind == "stars":
         painter.setPen(Qt.NoPen)
         star = QColor(255, 255, 255)
@@ -450,6 +660,14 @@ def moving_rects(p, w: float, h: float, t: float) -> "list[QRect] | None":
             y = (rnd.uniform(0, h) - t * rnd.uniform(4, 14)) % h
             rnd.uniform(0.6, 1.6)
             out.append(QRect(int(x) - 3, int(y) - 3, 7, 7))
+        return out
+    if kind == "graticule":
+        cy, amp, beam = _scope_trace_geom(w, h, t)
+        tail = w * 0.55
+        x0 = int(max(0.0, beam - tail)) - 16
+        x1 = int(min(w, beam)) + 16
+        if x1 > x0:
+            out.append(QRect(x0, int(cy - amp - 18), x1 - x0, int(2 * amp + 36)))
         return out
     if kind == "stars":
         for (x, y, r, ph, sp) in _stars(int(w), int(h), int(w * h / 7000)):
@@ -627,7 +845,24 @@ def paint_card_frame(painter: QPainter, rect, radius: float, favorite: bool, vid
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(rounded_rect_path(body.adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2), radius))
     d = p.decor
-    if d == "window":
+    if d == "scope":
+        # Conduit's scope cells: corner brackets in phosphor, with a glow, no box
+        col = C(p.fav_border if favorite else SCOPE_PH)
+        a = min(26.0, body.width() * 0.12)
+        br = QPainterPath()
+        x0, y0, x1, y1 = body.left() + 1.5, body.top() + 1.5, body.right() - 1.5, body.bottom() - 1.5
+        for (cx, cy, sx, sy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x1, y1, -1, -1), (x0, y1, 1, -1)):
+            br.moveTo(cx, cy + sy * a)
+            br.lineTo(cx, cy)
+            br.lineTo(cx + sx * a, cy)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(C(col.name(), 60), 6))
+        painter.drawPath(br)
+        painter.setPen(QPen(col, 2))
+        painter.drawPath(br)
+        painter.setPen(QPen(C("#1d6b3f", 120), 1, Qt.DotLine))
+        painter.drawRect(body.adjusted(5, 5, -5, -5))
+    elif d == "window":
         # raised bevel (light top-left, dark bottom-right), as the old desktop's windows
         b = body.adjusted(0.5, 0.5, -0.5, -0.5)
         painter.setPen(QPen(C("#ffffff"), 1))
@@ -696,7 +931,19 @@ def paint_card_decor(painter: QPainter, rect, favorite: bool, video_id: int) -> 
     d = p.decor
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
-    if d == "window":
+    if d == "scope":
+        # the channel label, glowing, in the top-left padding: CH A, CH B ...
+        f = QFont("VT323")
+        f.setPixelSize(15)
+        label = f"CH {chr(65 + (video_id % 26))}" + ("  ◆ TRIG" if favorite else "")
+        r = QRectF(body.left() + 30, body.top() + 1, body.width() - 60, 14)
+        painter.setFont(f)
+        painter.setPen(C(SCOPE_PH, 60))
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            painter.drawText(r.translated(dx, dy), Qt.AlignLeft | Qt.AlignVCenter, label)
+        painter.setPen(C(p.fav_border if favorite else SCOPE_PH))
+        painter.drawText(r, Qt.AlignLeft | Qt.AlignVCenter, label)
+    elif d == "window":
         # a title bar across the top padding with the three little buttons
         bar = QRectF(body.left() + 3, body.top() + 3, body.width() - 6, 16)
         lg = QLinearGradient(bar.left(), 0, bar.right(), 0)
@@ -798,8 +1045,8 @@ def _burst(painter, c, r, color, text=""):
 # per-card entrance + hover overlay
 # ==========================================================================
 ENTER_MS = {"fade": 380, "neon": 520, "scan": 520, "slam": 520, "draw": 700, "drop": 460, "bleed": 650,
-            "float": 520, "shimmer": 700, "cut": 0, "twinkle": 600}
-LOOPING_HOVER = {"neon", "cursor", "shine", "sparkle", "orbit", "ring"}
+            "float": 520, "shimmer": 700, "cut": 0, "twinkle": 600, "crt": 560}
+LOOPING_HOVER = {"neon", "cursor", "shine", "sparkle", "orbit", "ring", "trace"}
 
 
 class _Clock(QObject):
@@ -1013,6 +1260,26 @@ class CardFx(QWidget):
             g.fillRect(full, cover)
             g.setPen(QPen(C(p.border), 2))
             g.drawPath(path)
+        elif kind == "crt":
+            # power-on: a bright line opens across the middle, then the picture
+            # opens up and down from it (Conduit's scope boot)
+            bg = C(p.library_bg)
+            cy = full.center().y()
+            if e < 0.35:
+                g.fillRect(full, bg)
+                k = e / 0.35
+                lw = full.width() * (1 - (1 - k) ** 2)
+                g.fillRect(QRectF(full.center().x() - lw / 2, cy - 1, lw, 2), C("#d6ffe3"))
+                g.fillRect(QRectF(full.center().x() - lw / 2, cy - 4, lw, 8), C(SCOPE_PH, 50))
+            else:
+                k = (e - 0.35) / 0.65
+                k = 1 - (1 - k) ** 3
+                cover = full.height() / 2 * (1 - k)
+                g.fillRect(QRectF(full.left(), full.top(), full.width(), cover), bg)
+                g.fillRect(QRectF(full.left(), full.bottom() - cover, full.width(), cover), bg)
+                line = C("#d6ffe3", int(255 * (1 - k)))
+                g.fillRect(QRectF(full.left(), full.top() + cover - 1, full.width(), 2), line)
+                g.fillRect(QRectF(full.left(), full.bottom() - cover - 1, full.width(), 2), line)
         elif kind == "bleed":
             hole = QPainterPath()
             hole.addRect(full)
@@ -1109,6 +1376,33 @@ class CardFx(QWidget):
                 g.setPen(QPen(c, wdt))
                 g.setBrush(Qt.NoBrush)
                 g.drawPath(rounded_rect_path(r.adjusted(wdt / 2, wdt / 2, -wdt / 2, -wdt / 2), rad))
+        elif kind == "trace":
+            # the card is probed: its brackets brighten into a full box and a
+            # live trace runs along its foot
+            vid = int(self._card.property("video_id") or 0)
+            c = C(SCOPE_PH)
+            g.setBrush(Qt.NoBrush)
+            for wdt, a in ((7, 45), (2, 200)):
+                g.setPen(QPen(C(c.name(), int(a * h)), wdt))
+                g.drawRect(r.adjusted(1.5, 1.5, -1.5, -1.5))
+            amp = 7.0 * h
+            y0 = r.bottom() - 11
+            path = QPainterPath()
+            x = r.left() + 10
+            first = True
+            tt = time.monotonic() - self._hover_t0
+            while x <= r.right() - 10:
+                u = (x - r.left()) / max(1.0, r.width())
+                y = y0 + amp * scope_wave(u, tt * 1.4, vid * 0.7)
+                if first:
+                    path.moveTo(x, y)
+                    first = False
+                else:
+                    path.lineTo(x, y)
+                x += 4
+            for wdt, a in ((6, 50), (1.8, 230)):
+                g.setPen(QPen(C(SCOPE_PH, int(a * h)), wdt, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                g.drawPath(path)
         elif kind == "orbit":
             per = 2 * (r.width() + r.height())
             for k in range(3):
@@ -1156,6 +1450,12 @@ class ThemeHeader(QWidget):
             self._blink.setInterval(530)
             self._blink.timeout.connect(self.update)
             self._blink.start()
+        if self._p is not None and self._p.title_style == "scope" and _anim_on():
+            self._scope_t0 = time.monotonic()
+            self._sweep = QTimer(self)                  # the little screen's live trace
+            self._sweep.setInterval(66)
+            self._sweep.timeout.connect(self.update)
+            self._sweep.start()
         if self._p is not None and self._p.title_style == "clock":
             self._minute = QTimer(self)                 # Channel's clock
             self._minute.setInterval(15000)
@@ -1177,7 +1477,7 @@ class ThemeHeader(QWidget):
         words = tp.words_of(p)
         title = words.get("header_title", "").replace("{count}", str(self._count))
         sub = words.get("header_sub", "").replace("{count}", str(self._count))
-        if p.title_style in ("masthead", "titlebar", "clock", "leather"):
+        if p.title_style in ("masthead", "titlebar", "clock", "leather", "scope"):
             g = QPainter(self)
             g.setRenderHint(QPainter.Antialiasing)
             g.setRenderHint(QPainter.TextAntialiasing)
@@ -1296,6 +1596,60 @@ class ThemeHeader(QWidget):
             font.setPixelSize(font.pixelSize() - 2)
             fm = QFontMetricsF(font)
         return fm
+
+    def _paint_scope(self, g, p, title, sub):
+        """Oscilloscope: the title in glowing VT323, the readout line under it,
+        and a little live screen (graticule + trace) at the right."""
+        w, h = self.width(), self.height()
+        scr_w = min(260.0, w * 0.34) if w > 420 else 0.0
+        x = 14.0
+        tf = tp.display_font(h * 0.6, p)
+        fm = self._fit(tf, title, w - x - scr_w - 24)
+        base = h * 0.62
+        path = QPainterPath()
+        path.addText(QPointF(x, base), tf, title)
+        for wdt, a in ((8, 30), (4, 60)):
+            g.strokePath(path, QPen(C(SCOPE_PH, a), wdt, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        g.fillPath(path, C("#d6ffe3"))
+        sf = QFont(p.font_body)
+        sf.setPixelSize(max(10, int(h * 0.17)))
+        g.setFont(sf)
+        g.setPen(C(p.muted))
+        g.drawText(QRectF(x, base + 2, w - x - scr_w - 20, h - base - 2), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetricsF(sf).elidedText(sub, Qt.ElideRight, w - x - scr_w - 20))
+        if scr_w <= 0:
+            return
+        scr = QRectF(w - scr_w - 6, 5, scr_w, h - 10)
+        g.save()
+        g.setClipRect(scr)
+        g.fillRect(scr, C("#020b06"))
+        g.setPen(QPen(C("#1d5a33", 120), 1))
+        dv = scr.height() / 4
+        xx = scr.left()
+        while xx <= scr.right():
+            g.drawLine(QPointF(xx, scr.top()), QPointF(xx, scr.bottom()))
+            xx += dv
+        for i in range(5):
+            yy = scr.top() + i * dv
+            g.drawLine(QPointF(scr.left(), yy), QPointF(scr.right(), yy))
+        t = (time.monotonic() - getattr(self, "_scope_t0", 0.0)) if getattr(self, "_sweep", None) else 0.0
+        path = QPainterPath()
+        n = 90
+        for i in range(n + 1):
+            u = i / n
+            px = scr.left() + u * scr.width()
+            py = scr.center().y() + scr.height() * 0.32 * scope_wave(u, t, 1.3)
+            if i == 0:
+                path.moveTo(px, py)
+            else:
+                path.lineTo(px, py)
+        for wdt, a in ((6, 45), (1.6, 230)):
+            g.setPen(QPen(C(SCOPE_PH, a), wdt, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            g.drawPath(path)
+        g.restore()
+        g.setPen(QPen(C("#1d6b3f"), 1.2))
+        g.setBrush(Qt.NoBrush)
+        g.drawRect(scr)
 
     def _paint_masthead(self, g, p, title, sub):
         """Newspaper: the title in blackletter between two rules, the edition line above."""

@@ -23,9 +23,9 @@ import tomllib
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QLabel, QScrollArea,
-    QComboBox, QStackedWidget, QButtonGroup, QFrame,
+    QComboBox, QStackedWidget, QButtonGroup, QFrame, QSizePolicy,
 )
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal, QSize
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QCheckBox, QRadioButton
 
@@ -57,6 +57,43 @@ CLIP_OPTIONS_MIN_HEIGHT = 340   # px, the clip option list inside Settings > Cli
 AUTOSAVE_DELAY_MS = 600
 
 
+class _TabHeaderScroll(QScrollArea):
+    """Settings' tab buttons in one row that scrolls sideways (wheel) when it
+    doesn't fit, with no visible scroll bar; as tall as the buttons."""
+
+    def __init__(self, host: QWidget):
+        super().__init__()
+        self.setWidget(host)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setAutoFillBackground(False)
+        self.viewport().setAutoFillBackground(False)
+        host.setAutoFillBackground(False)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self):
+        h = self.widget().sizeHint().height()
+        return QSize(super().sizeHint().width(), h)
+
+    def minimumSizeHint(self):
+        return QSize(120, self.widget().sizeHint().height())
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.setFixedHeight(self.widget().sizeHint().height())
+
+    def wheelEvent(self, e) -> None:
+        bar = self.horizontalScrollBar()
+        if bar.maximum() > 0:
+            d = e.angleDelta().y() or e.angleDelta().x()
+            bar.setValue(bar.value() - d)
+            e.accept()
+        else:
+            e.ignore()
+
+
 class SettingsPage(QWidget):
     # Settings were replaced from outside the page's widgets (import / revert
     # to defaults): MainWindow swaps in a fresh page so auto-save can't write
@@ -71,7 +108,7 @@ class SettingsPage(QWidget):
         self._autosave_timer.timeout.connect(lambda: self._save(quiet=True))
         self._autosave_ready = False
         self._settings = config_module.load()
-        self._rows: list[ClipConfigRow] = []
+        # (self._rows -- the clip-option rows -- appears when the Clip Options tab is built)
         self._deleted_ids: set[int] = set()
 
         outer = QVBoxLayout(self)
@@ -93,31 +130,36 @@ class SettingsPage(QWidget):
         tab_header = QHBoxLayout()
         tab_header.setSpacing(0)
 
-        def _add_settings_tab(label: str, page: QWidget) -> None:
+        # Tabs are built lazily: only the one shown first is built here; the
+        # rest are built one per turn of the event loop right after (so the
+        # page appears in ~a tenth of the old time and stays responsive), and
+        # a tab clicked before its turn is built on the spot. Anything that
+        # reaches for a widget of an unbuilt tab (self.stats_page, a test, a
+        # save) finishes them all first -- __getattr__ / _ensure_all_built.
+        self._tab_labels: list[str] = []
+        self._tab_builders: list = []
+        self._tab_scrolls: list = []
+        self._tab_built: list[bool] = []
+
+        def _add_settings_tab(label: str, builder) -> None:
             index = self._settings_stack.count()
             # Every page goes inside its own scroll area. A QStackedWidget's
             # minimum height is the LARGEST minimum of any of its pages
             # (hidden ones included), and the General page's Appearance
             # group alone needs ~1035px -- with nothing scrollable, that
             # propagated all the way up to MainWindow as a hard ~1128px
-            # minimum window height. That was the real cause of BOTH "can't
-            # vertically resize the app" (the WM can't shrink the window
-            # below its minimum) and "Settings goes slightly off screen"
-            # (on a 1080px-tall display the window is taller than the
-            # screen itself, so fullscreen/maximized clips the bottom).
-            # Measured directly via minimumSizeHint(), not guessed.
+            # minimum window height. Measured directly via minimumSizeHint().
             scroll = SmoothScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            scroll.setWidget(page)
-            # QScrollArea.setWidget() force-enables autoFillBackground on
-            # the page; turn it back off so the page stays transparent over
-            # the inherited app background like it was before wrapping.
-            page.setAutoFillBackground(False)
             scroll.viewport().setAutoFillBackground(False)
             scroll.setAutoFillBackground(False)
             self._settings_stack.addWidget(scroll)
+            self._tab_labels.append(label)
+            self._tab_builders.append(builder)
+            self._tab_scrolls.append(scroll)
+            self._tab_built.append(False)
             btn = CustomButton(label)
             btn.setCheckable(True)
             btn.setMinimumHeight(36)
@@ -128,68 +170,81 @@ class SettingsPage(QWidget):
             if index == 0:
                 btn.setChecked(True)
 
-        self._tab_button_group.idClicked.connect(self._settings_stack.setCurrentIndex)
-        self._tab_labels: list[str] = []
-        _orig_add_tab = _add_settings_tab
+        self._tab_button_group.idClicked.connect(self._on_tab_clicked)
 
-        def _add_settings_tab(label: str, page: QWidget) -> None:   # noqa: F811 -- records each tab's name
-            self._tab_labels.append(label)
-            _orig_add_tab(label, page)
+        def _page(*builders, stretch_last=False):
+            page = QWidget()
+            lay = QVBoxLayout(page)
+            for i, b in enumerate(builders):
+                last = i == len(builders) - 1
+                lay.addWidget(b(), stretch=1 if (last and stretch_last) else 0)
+            if not stretch_last:
+                lay.addStretch(1)
+            return page
 
-        # A tab per settings cluster. "Clipping" is everything that used
-        # to be the page's single "General" section (OBS/clip-capture
-        # settings) -- renamed once an actual appearance-focused
-        # "General" tab existed, since "General" then meant something
-        # more specific than "everything else."
-        clipping_page = QWidget()
-        clipping_layout = QVBoxLayout(clipping_page)
-        clipping_layout.addWidget(self._build_obs_group())
-        clipping_layout.addWidget(self._build_clipping_group())
-        clipping_layout.addWidget(self._build_throttle_group())
-        self.indicator_group = ClipIndicatorGroup(self._settings)
-        clipping_layout.addWidget(self.indicator_group)
-        clipping_layout.addWidget(self._build_clip_options_group(), stretch=1)
-        _add_settings_tab("Clipping", clipping_page)
+        def _clip_options_page():
+            self._rows: list[ClipConfigRow] = []
+            page = _page(self._build_clip_options_group, stretch_last=True)
+            self._load_clip_configs()
+            return page
 
-        general_page = QWidget()
-        general_layout = QVBoxLayout(general_page)
-        general_layout.addWidget(self._build_theme_group())
-        general_layout.addWidget(self._build_appearance_group())
-        general_layout.addWidget(self._build_editor_group())
-        general_layout.addStretch(1)
-        _add_settings_tab("General", general_page)
+        def _indicator_page():
+            self.indicator_group = ClipIndicatorGroup(self._settings)
+            return _page(lambda: self.indicator_group)
 
-        self.filters_settings_page = FiltersSettingsPage()
-        _add_settings_tab("Filters", self.filters_settings_page)
+        def _filters_page():
+            self.filters_settings_page = FiltersSettingsPage()
+            return self.filters_settings_page
 
-        self.stats_page = StatsPage()
-        _add_settings_tab("Stats", self.stats_page)
+        def _stats_page():
+            self.stats_page = StatsPage()
+            return self.stats_page
 
-        self.input_overlay_page = InputOverlaySettingsPage(self._settings)
-        _add_settings_tab("Input Overlay", self.input_overlay_page)
+        def _overlay_page():
+            self.input_overlay_page = InputOverlaySettingsPage(self._settings)
+            return self.input_overlay_page
 
-        from .youtube_settings import YouTubeSettingsPage
-        self.youtube_page = YouTubeSettingsPage(self._settings)
-        _add_settings_tab("YouTube", self.youtube_page)
+        def _youtube_page():
+            from .youtube_settings import YouTubeSettingsPage
+            self.youtube_page = YouTubeSettingsPage(self._settings)
+            return self.youtube_page
 
-        from .friends_settings import FriendsSettingsPage, build_restore_group
-        self.friends_page = FriendsSettingsPage(self._settings)
-        _add_settings_tab("Friends", self.friends_page)
+        def _friends_page():
+            from .friends_settings import FriendsSettingsPage
+            self.friends_page = FriendsSettingsPage(self._settings)
+            return self.friends_page
 
-        advanced_page = QWidget()
-        advanced_layout = QVBoxLayout(advanced_page)
-        advanced_layout.addWidget(self._build_setup_guide_group())
-        advanced_layout.addWidget(self._build_afterglow_theme_group())
-        advanced_layout.addWidget(self._build_reset_group())
-        advanced_layout.addWidget(self._build_import_export_group())
-        advanced_layout.addWidget(self._build_performance_group())
-        advanced_layout.addWidget(self._build_backups_group())
-        advanced_layout.addWidget(build_restore_group(self))
-        advanced_layout.addStretch(1)
-        _add_settings_tab("Advanced", advanced_page)
+        def _advanced_page():
+            from .friends_settings import build_restore_group
+            return _page(self._build_setup_guide_group, self._build_afterglow_theme_group,
+                         self._build_reset_group, self._build_import_export_group,
+                         self._build_performance_group, self._build_backups_group,
+                         lambda: build_restore_group(self))
+
+        # "Clipping" used to hold OBS, clipping, the throttle, the clip
+        # indicator and the clip options, and "General" the theme too: split
+        # up so the first tab shown builds (and paints) in a fraction of the time.
+        _add_settings_tab("Clipping", lambda: _page(self._build_obs_group, self._build_clipping_group,
+                                                    self._build_throttle_group))
+        _add_settings_tab("Clip Options", _clip_options_page)
+        _add_settings_tab("Indicator", _indicator_page)
+        _add_settings_tab("Theme", lambda: _page(self._build_theme_group))
+        _add_settings_tab("General", lambda: _page(self._build_appearance_group, self._build_editor_group))
+        _add_settings_tab("Filters", _filters_page)
+        _add_settings_tab("Stats", _stats_page)
+        _add_settings_tab("Input Overlay", _overlay_page)
+        _add_settings_tab("YouTube", _youtube_page)
+        _add_settings_tab("Friends", _friends_page)
+        _add_settings_tab("Advanced", _advanced_page)
 
         tab_header.addStretch(1)
-        outer.addLayout(tab_header)
+        # The tab row scrolls sideways (mouse wheel) when the window is too
+        # narrow for all of it, instead of setting the window's minimum width.
+        header_host = QWidget()
+        header_host.setLayout(tab_header)
+        header_host.setAutoFillBackground(False)
+        self._tab_header_scroll = _TabHeaderScroll(header_host)
+        outer.addWidget(self._tab_header_scroll)
         outer.addWidget(self._settings_stack, stretch=1)
 
         save_row = QHBoxLayout()
@@ -197,9 +252,58 @@ class SettingsPage(QWidget):
         save_row.addWidget(self.status_label, stretch=1)
         outer.addLayout(save_row)
 
-        self._load_clip_configs()
-        self._watch_for_autosave(self)
         self._autosave_ready = True
+        self._build_tab(0)
+        QTimer.singleShot(0, self._build_next_tab)
+
+    # ------------------------------------------------------------ lazy tabs
+
+    def _build_tab(self, index: int) -> None:
+        if self._tab_built[index]:
+            return
+        self._tab_built[index] = True
+        page = self._tab_builders[index]()
+        scroll = self._tab_scrolls[index]
+        scroll.setWidget(page)
+        # QScrollArea.setWidget() force-enables autoFillBackground on the
+        # page; off again so it stays transparent over the app background.
+        page.setAutoFillBackground(False)
+        self._watch_for_autosave(page)
+
+    def _build_next_tab(self) -> None:
+        """One unbuilt tab per turn of the event loop, until all are built."""
+        for i, built in enumerate(self._tab_built):
+            if not built:
+                self._build_tab(i)
+                if not all(self._tab_built):
+                    QTimer.singleShot(0, self._build_next_tab)
+                return
+
+    def _ensure_all_built(self) -> None:
+        for i, built in enumerate(self._tab_built):
+            if not built:
+                self._build_tab(i)
+
+    def all_tabs_built(self) -> bool:
+        return all(self._tab_built)
+
+    def _on_tab_clicked(self, index: int) -> None:
+        self._build_tab(index)
+        self._settings_stack.setCurrentIndex(index)
+
+    def __getattr__(self, name: str):
+        # only reached for attributes that don't exist (yet): a widget of a
+        # tab that isn't built -- build them all and look again
+        if name.startswith("__") or name in ("_tab_built", "_tab_builders", "_tab_scrolls"):
+            raise AttributeError(name)
+        try:
+            built = object.__getattribute__(self, "_tab_built")
+        except AttributeError:
+            raise AttributeError(name) from None
+        if all(built):
+            raise AttributeError(name)
+        self._ensure_all_built()
+        return object.__getattribute__(self, name)
 
     # ------------------------------------------------------------ auto-save
 
@@ -530,7 +634,18 @@ class SettingsPage(QWidget):
         self.theme_texture_check.setChecked(bool(getattr(a, "theme_texture", True)))
         self.theme_texture_check.setToolTip("A real paper texture behind the page instead of a flat colour "
                                             "(themes that offer one: Newspaper).")
-        form.addRow("Paper Texture:", self.theme_texture_check)
+        tex_row = QHBoxLayout()
+        tex_row.addWidget(self.theme_texture_check)
+        self.paper_style_combo = CustomComboBox()
+        self.paper_style_combo.addItem("Lined", "lined")
+        self.paper_style_combo.addItem("Newsprint", "newsprint")
+        i = self.paper_style_combo.findData(getattr(a, "paper_style", "lined"))
+        self.paper_style_combo.setCurrentIndex(max(0, i))
+        self.paper_style_combo.setToolTip("Lined: ruled lines and a margin, like notebook paper. "
+                                          "Newsprint: grainy, uneven newspaper stock.")
+        tex_row.addWidget(self.paper_style_combo)
+        tex_row.addStretch(1)
+        form.addRow("Paper Texture:", tex_row)
         self.theme_plain_check = CustomCheckBox()
         self.theme_plain_check.setChecked(bool(getattr(a, "theme_plain_text", False)))
         self.theme_plain_check.setToolTip("Keep the theme's look but use plain words: \"Search\" instead of "
@@ -547,8 +662,8 @@ class SettingsPage(QWidget):
         form.addRow("", restart_row)
         self._running_theme = (getattr(a, "theme", "classic"), bool(getattr(a, "theme_dark", False)),
                                bool(getattr(a, "theme_animations", True)), bool(getattr(a, "theme_texture", True)),
-                               bool(getattr(a, "theme_plain_text", False)))
-        for w in (self.theme_combo,):
+                               bool(getattr(a, "theme_plain_text", False)), getattr(a, "paper_style", "lined"))
+        for w in (self.theme_combo, self.paper_style_combo):
             w.currentIndexChanged.connect(self._refresh_theme_controls)
         for w in (self.theme_dark_check, self.theme_anim_check, self.theme_texture_check, self.theme_plain_check):
             w.toggled.connect(self._refresh_theme_controls)
@@ -558,7 +673,7 @@ class SettingsPage(QWidget):
     def _theme_choice(self) -> tuple:
         return (self.theme_combo.currentData() or "classic", self.theme_dark_check.isChecked(),
                 self.theme_anim_check.isChecked(), self.theme_texture_check.isChecked(),
-                self.theme_plain_check.isChecked())
+                self.theme_plain_check.isChecked(), self.paper_style_combo.currentData() or "lined")
 
     def _open_theme_picker(self) -> None:
         from .theme_picker import ThemePickerDialog
@@ -578,6 +693,7 @@ class SettingsPage(QWidget):
         self.theme_blurb.setText(p.blurb if p else "afterglow's own look, with every colour editable below.")
         self.theme_dark_check.setEnabled(bool(p and p.dark))
         self.theme_texture_check.setEnabled(bool(p and p.texture))
+        self.paper_style_combo.setEnabled(bool(p and p.texture) and self.theme_texture_check.isChecked())
         self.theme_plain_check.setEnabled(p is not None)
         changed = self._theme_choice() != self._running_theme
         self.theme_restart_btn.setVisible(changed)
@@ -984,6 +1100,7 @@ class SettingsPage(QWidget):
             index = self._tab_labels.index(label)
         except ValueError:
             return False
+        self._build_tab(index)
         button = self._tab_button_group.button(index)
         if button is not None:
             button.setChecked(True)
@@ -1268,6 +1385,7 @@ class SettingsPage(QWidget):
 
     def _save(self, quiet: bool = False) -> None:
         self._autosave_timer.stop()
+        self._ensure_all_built()
         # Validate all rows first so a bad row doesn't leave things half-saved.
         seen_names = set()
         for row in self._rows:
@@ -1340,6 +1458,7 @@ class SettingsPage(QWidget):
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()
         a.theme_texture = self.theme_texture_check.isChecked()
+        a.paper_style = self.paper_style_combo.currentData() or "lined"
         a.theme_plain_text = self.theme_plain_check.isChecked()
         a.editor_track_handle_side = self.editor_handle_side_combo.currentData()
 

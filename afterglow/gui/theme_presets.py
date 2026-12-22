@@ -488,8 +488,33 @@ _add(Preset(
     backdrop="linen", enter="drop", hover="lift", title_style="leather",
 ))
 
+_add(Preset(
+    # after Conduit's Oscilloscope skin: phosphor CRT, a graticule, glowing traces
+    "scope", "Oscilloscope", "A phosphor CRT: a graticule, a sweeping trace, every clip a channel.",
+    btn_fill="#03100a", btn_line="#1d6b3f", btn_line_w=1.0,
+    app_bg="#020b06", library_bg="#03100a", card_bg="#06180f", accent="#0b2a19", tab="#0b2a19",
+    text="#b8ffd0", text_outline="#020b06", text_outline_width=0.0, muted="#5fae7d", icon="#8dffb0",
+    highlight="#39ff88", border="", border_width=0.0, fav_border="#c6ff5a",
+    unedited=("#7dff9b", "#c6ff5a"), selected=("#d6ffe3", "#d6ffe3"), page_border=("#1d6b3f", "#020b06"),
+    radius=2, icon_glow="#39ff88", tab_fg="#8dffb0",
+    font_body="Space Mono", font_display="VT323", display_upper=True, display_weight=400, letter_spacing=6,
+    nav_font="VT323",
+    glyphs=_g(**{"library.png": ("∿", SYM), "editor.png": ("⌁", SYM), "settings.png": ("◎", SYM),
+                 "local_videos.png": ("CH1", None), "uploaded_videos.png": ("CH2", None),
+                 "search_icon.png": ("FIND", None), "search_icon_active.png": ("FIND", None), "refresh_icon.png": ("↻", SYM),
+                 "sort_icon.png": ("⇅", SYM), "x_icon.png": ("✕", SYM), "edit_icon.png": ("✎", SYM),
+                 "copy_icon.png": ("CPY", None), "filters_icon.png": ("◈", SYM), "delete_icon.png": ("DEL", None),
+                 "favorite_star_icon.png": ("◆", SYM), "favorite_star_off_icon.png": ("◇", SYM)}),
+    words=dict(nav_library="Traces", nav_editor="Probe", nav_settings="Menu", nav_friends="Network",
+               tab_local="Local", tab_uploaded="Remote",
+               header_title="Traces", header_sub="{count} channels · 10 ms/div · trig auto",
+               search="Trigger on…", empty_local="NO SIGNAL — capture a clip", empty_uploaded="NO SIGNAL",
+               badge_uploaded="TX", fav="◆"),
+    backdrop="graticule", enter="crt", hover="trace", decor="scope", title_style="scope",
+))
+
 ORDER = ("classic", "synthwave", "terminal", "comic", "blueprint", "scrapbook", "ink", "aero", "grimoire",
-         "brutalist", "observatory", "newspaper", "platinum", "channel", "fjord", "mocha", "linen")
+         "brutalist", "observatory", "newspaper", "platinum", "channel", "fjord", "mocha", "linen", "scope")
 NAMES = {"classic": "Afterglow (classic)", **{k: v.name for k, v in PRESETS.items()}}
 
 

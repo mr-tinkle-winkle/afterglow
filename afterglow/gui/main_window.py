@@ -142,6 +142,12 @@ class MainWindow(QMainWindow):
         central.setAutoFillBackground(True)
         central_palette = central.palette()
         central_palette.setColor(central.backgroundRole(), theme.app_background())
+        # Newspaper with its paper texture on: the window behind everything is
+        # paper, not a flat colour (theme_fx.paper_brush_for_app)
+        from . import theme_fx, theme_presets
+        paper = theme_fx.paper_brush_for_app(theme_presets.active())
+        if paper is not None:
+            central_palette.setBrush(central.backgroundRole(), paper)
         central.setPalette(central_palette)
         layout = QHBoxLayout(central)
 
@@ -371,6 +377,12 @@ class MainWindow(QMainWindow):
                 self._preload_timer.setInterval(20000)      # Friends may appear later
                 return
             self._preload_timer.stop()
+            return
+        if pending[0] == "settings_page" and self._preview_overlay is None:
+            # Settings builds one tab per turn of the event loop (a few dozen ms
+            # each), so it doesn't wait for an idle pointer
+            self._preload_timer.setInterval(1000)
+            self.settings_page
             return
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QApplication
@@ -684,12 +696,12 @@ class MainWindow(QMainWindow):
         # refresh itself is time-sliced and coalesced, so spam clicks
         # never stack up rebuilds. (An older comment here claimed this
         # refresh had been removed; it hadn't been.)
-        # After the fade (200 ms), not at 0: a refresh scans the clips folder
+        # After the fade (120 ms), not at 0: a refresh scans the clips folder
         # and compares every card -- ~15 ms that used to land before the
         # first frame of the switch (measured: the Library appeared ~70 ms
         # after the click, ~45 ms of it this and the fade's first frame).
         if index == _LIBRARY_INDEX:
-            QTimer.singleShot(230, self.library_page.refresh)
+            QTimer.singleShot(150, self.library_page.refresh)
 
     def _open_in_editor(self, video_id: int) -> None:
         self.editor_page.load_video(video_id)
