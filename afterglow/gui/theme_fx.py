@@ -1334,6 +1334,8 @@ class CardFx(QWidget):
                                    (r.right() - inset, r.bottom() - inset, -1, -1)):
                 g.drawLine(QPointF(x, y), QPointF(x + dx * ln, y))
                 g.drawLine(QPointF(x, y), QPointF(x, y + dy * ln))
+        elif kind == "sketch":
+            paint_sketch_hover(g, QRectF(self.rect()), h, getattr(self._card, "video_id", None) or id(self._card) % 9973)
         elif kind == "lift":
             c = C(p.highlight)
             c.setAlpha(int(200 * h))
@@ -1991,6 +1993,29 @@ def _hatch(painter: QPainter, area: QRectF, ink: QColor, rnd: random.Random, gap
     del span
 
 
+def sketch_body(rect) -> QRectF:
+    """The sketched card's box inside the card's rect (room left for the hatched shadow)."""
+    p = tp.active()
+    o = float((p.shadow_offset if p else 4) or 4)
+    return QRectF(rect).adjusted(4, 4, -4 - o, -4 - o)
+
+
+def paint_sketch_hover(painter: QPainter, rect, h: float, seed: int) -> None:
+    """Newspaper hover: its own thicker outline in red ink, sketched round the
+    card's box (steady: the same strokes every frame), fading in."""
+    p = tp.active()
+    if p is None or h <= 0.01:
+        return
+    rnd = random.Random(int(seed or 0) * 104729 + 3)
+    red = C(p.highlight)
+    red.setAlpha(int(235 * h))
+    body = sketch_body(rect).adjusted(-2.5, -2.5, 2.5, 2.5)
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    _sketch_box(painter, body, red, rnd, 3.6, passes=2, wobble=1.3)
+    painter.restore()
+
+
 def paint_sketch_card(painter: QPainter, rect, video_rect: "QRectF | None", selected: bool,
                       unedited: bool, favorite: bool, seed: int) -> None:
     """Newspaper's card: no solid sheet -- a hand-sketched ink box on the paper,
@@ -2003,7 +2028,7 @@ def paint_sketch_card(painter: QPainter, rect, video_rect: "QRectF | None", sele
     rnd = random.Random(int(seed or 0) * 7919 + 17)
     ink = C(p.text)
     o = float(p.shadow_offset or 4)
-    body = QRectF(rect).adjusted(3, 3, -3 - o, -3 - o)
+    body = sketch_body(rect)
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     # pencil shading where the shadow was: right and bottom strips
@@ -2020,7 +2045,7 @@ def paint_sketch_card(painter: QPainter, rect, video_rect: "QRectF | None", sele
     bleed.setAlpha(35)
     painter.setPen(QPen(bleed, 4.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     painter.drawRect(body)
-    _sketch_box(painter, body, QColor(ink.red(), ink.green(), ink.blue(), 235), rnd, 1.6 if not selected else 2.6)
+    _sketch_box(painter, body, QColor(ink.red(), ink.green(), ink.blue(), 235), rnd, 2.3 if not selected else 3.2)
     if selected:
         _sketch_box(painter, body.adjusted(5, 5, -5, -5), QColor(ink.red(), ink.green(), ink.blue(), 200), rnd,
                     1.2, passes=1, wobble=0.8)

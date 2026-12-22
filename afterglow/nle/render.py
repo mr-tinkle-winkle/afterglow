@@ -127,6 +127,10 @@ class Renderer:
         self._ov_buf = None          # transparent canvas for "things drawn over an untouched clip"
         self._ov_dirty = None        # the box of it that isn't transparent any more
         self._rgb_buf = None         # opaque canvas for fully rendered frames
+        # Preview playback sets this (seconds per frame for decoding): sources
+        # return the newest frame they reach in time instead of every frame
+        # exactly (media.VideoSource.frame_at). None = exact (export, scrubbing).
+        self.decode_budget: "float | None" = None
 
     def close(self) -> None:
         for v in self._video.values():
@@ -161,7 +165,7 @@ class Renderer:
         st = part.source_time(local)
         if part.kind == KIND_GIF and part.source_duration > EPS:
             st = st % part.source_duration     # GIFs loop for as long as the segment lasts
-        frame = src.frame_at(st)
+        frame = src.frame_at(st, self.decode_budget)
         if frame is None:
             return None
         # Decode size: never more than the source, never much more than needed.
@@ -1000,8 +1004,23 @@ def typed_state(st, local: float, duration: float) -> "tuple[int, bool]":
     if tm["to"] > EPS and tl > tend - tm["to"]:
         shown = min(shown, int(math.ceil(total * max(0.0, tend - tl) / tm["to"])))
         typing = True
+    if typing and getattr(st, "type_unit", "letter") == "word" and 0 < shown < total:
+        shown = _snap_to_word(st.text, shown, tm["to"] > EPS and tl > tend - tm["to"])
     cursor = st.type_cursor and (typing or int(local * 2) % 2 == 0)   # blinks once typed
     return shown, cursor
+
+
+def _snap_to_word(text: str, shown: int, deleting: bool) -> int:
+    """Type by word: only whole words. Typing in, a word appears once its
+    last letter would have (the cut moves back to the end of the last
+    complete word); deleting, a word goes as soon as its last letter would."""
+    words = text_words(text)
+    if deleting:
+        # keep every word that starts before the cut whole
+        keep = [f + L for f, L in words if f < shown]
+        return keep[-1] if keep else 0
+    done = [f + L for f, L in words if f + L <= shown]
+    return done[-1] if done else 0
 
 
 def bubble_body(lay: dict) -> QRectF:
@@ -1122,18 +1141,47 @@ def delay_alphas(st, local: float, duration: float) -> "list[float] | None":
     alphas = [1.0] * n
     if not words:
         return alphas
+    unit = getattr(st, "delay_unit", "") or ""
     if st.delay_in > EPS or st.delay_keyed:
-        for (first, L), (ws, wd) in zip(words, word_start_times(st, duration)):
-            for k in range(L):
-                ls = ws + wd * 0.6 * (k / max(L - 1, 1))
-                alphas[first + k] = max(0.0, min(1.0, (local - ls) / max(wd * 0.4, 1e-6)))
+        if unit == "letter" and not st.delay_keyed:
+            alphas = _fade_letters(words, local - tm["ts"], tm["di"], n, False)
+        else:
+            for (first, L), (ws, wd) in zip(words, word_start_times(st, duration)):
+                for k in range(L):
+                    if unit == "word":            # the whole word at once
+                        a = (local - ws) / max(wd, 1e-6)
+                    else:
+                        ls = ws + wd * 0.6 * (k / max(L - 1, 1))
+                        a = (local - ls) / max(wd * 0.4, 1e-6)
+                    alphas[first + k] = max(0.0, min(1.0, a))
     if dout > EPS and duration > 0:
-        a_out = _fade_chars(list(reversed(words)), True, tm["te"] - local, dout, n)
+        if unit == "letter":
+            a_out = _fade_letters(words, tm["te"] - local, dout, n, True)
+        else:
+            a_out = _fade_chars(list(reversed(words)), True, tm["te"] - local, dout, n, whole=unit == "word")
         alphas = [min(x, y) for x, y in zip(alphas, a_out)]
     return alphas
 
 
-def _fade_chars(words, letters_reversed: bool, t: float, D: float, n: int) -> "list[float]":
+def _fade_letters(words, t: float, D: float, n: int, backwards: bool) -> "list[float]":
+    """Delay by letter: every letter (spaces skipped) fades on its own, one
+    after another, evenly over D -- reading order, or from the last letter
+    back (`backwards`, for Delay out: t counts down to the end)."""
+    out = [1.0] * n
+    letters = [first + k for first, L in words for k in range(L)]
+    if backwards:
+        letters.reverse()
+    N = len(letters)
+    if N == 0:
+        return out
+    fd = D if N == 1 else min(D, max(D * 0.12, D / N * 3))     # each letter's own fade
+    for i, c in enumerate(letters):
+        ls = 0.0 if N == 1 else (D - fd) * i / (N - 1)
+        out[c] = max(0.0, min(1.0, (t - ls) / max(fd, 1e-6)))
+    return out
+
+
+def _fade_chars(words, letters_reversed: bool, t: float, D: float, n: int, whole: bool = False) -> "list[float]":
     out = [1.0] * n
     W = len(words)
     wd = D if W == 1 else D * 0.35                  # each word's own fade span
@@ -1141,6 +1189,9 @@ def _fade_chars(words, letters_reversed: bool, t: float, D: float, n: int) -> "l
         ws = 0.0 if W == 1 else (D - wd) * w / (W - 1)
         for k in range(L):
             c = first + (L - 1 - k if letters_reversed else k)
+            if whole:
+                out[c] = max(0.0, min(1.0, (t - ws) / max(wd, 1e-6)))
+                continue
             ls = ws + wd * 0.6 * (k / max(L - 1, 1))
             out[c] = max(0.0, min(1.0, (t - ls) / max(wd * 0.4, 1e-6)))
     return out

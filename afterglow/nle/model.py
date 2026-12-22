@@ -93,6 +93,8 @@ class TextStyle:
     type_in: float = 0.0
     type_out: float = 0.0
     type_cursor: bool = False
+    # What Type in/out goes by: "letter" (default) or "word" (whole words at a time)
+    type_unit: str = "letter"
     # Comic bubbles: "" (plain text) | "speech" | "thought". The tail's tip
     # (tail_x, tail_y) is an OFFSET from the bubble's own position (same
     # units as Transform.x/y: fractions of the canvas width/height), so a
@@ -136,6 +138,10 @@ class TextStyle:
     # When the bubble grows, the delay starts once it has grown.
     delay_in: float = 0.0
     delay_out: float = 0.0
+    # What Delay fades by: "" = word by word, letters left to right within each
+    # word (the original); "word" = whole words, one after another; "letter" =
+    # every letter on its own, one after another, evenly through the text
+    delay_unit: str = ""
     # Per-word Delay timing ("captions as they're said"): with delay_keyed on,
     # delay_word_times[i] is when word i starts to appear (seconds from the
     # element's start) or None; unkeyed words are spread evenly between the

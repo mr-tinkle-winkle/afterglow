@@ -19,6 +19,13 @@ def overlay_icon(on: bool) -> QPixmap:
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     white = QColor(38, 66, 104)   # dark slate blue, like the other header glyphs on their light buttons
+    try:
+        from . import theme_presets
+        tp = theme_presets.active()
+        if tp is not None:
+            white = QColor(tp.icon)   # a theme: its own icon colour, like its other glyphs
+    except Exception:  # noqa: BLE001
+        pass
     p.setPen(QPen(white, 7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.setBrush(Qt.NoBrush)
     body = QRectF(10, 34, 108, 60)

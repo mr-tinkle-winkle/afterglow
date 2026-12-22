@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 74 suites pass (`test_random_theme` newest, then `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 77 suites pass (`test_speed_playback`, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -89,6 +89,38 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   title, the friend-card lines (padded so every card is the same height; titles elide instead of
   wrapping), plain rounded card from `_render_friend_background` (selection ring at the edge,
   unedited highlight as a thin ring round the thumbnail); no theme card frames.
+- **Sped-up clips in Editor playback**: they used to freeze (4x on a 1440p60 clip with 2 s
+  keyframes: ~2.5 fps, 0.85 s stalls) because each tick needed several source frames decoded and a
+  gap over `_FORWARD_DECODE_LIMIT` triggered a seek that re-decoded from the keyframe. Now
+  `media.VideoSource.frame_at(t, budget)`: (1) `_seek_ahead_pays` seeks only when a keyframe lies
+  between the current frame and t (exact, from `_index_keyframes`: packet keyframe flags read on a
+  background thread the first time frames are asked for > `_SEEK_AHEAD_MIN` apart; a decode-time
+  GOP guess before that), (2) with a budget it stops decoding when time runs out and returns the newest
+  frame. `Renderer.decode_budget` is set to `PLAY_DECODE_BUDGET` (22 ms) only while the preview
+  plays; stop() clears it and re-renders the exact frame. Export and scrubbing stay exact. Same clip:
+  ~25-30 fps, < 75 ms worst (2-core sandbox). Test: `test_speed_playback`.
+- **Text transitions by unit**: `TextStyle.type_unit` ("letter" | "word": `_snap_to_word` keeps
+  only whole words while typing/deleting) and `TextStyle.delay_unit` ("" words-then-letters | "word"
+  whole words | "letter" every letter evenly: `_fade_letters`; `_fade_chars(whole=True)` for word
+  out). Properties > Text Transitions: "Type by" and "Delay by". Test: `test_text_units`.
+- **Newspaper polish (afterglow_42)**: hover is its own thicker sketched red outline
+  (`hover="sketch"` -> `theme_fx.paint_sketch_hover`, steady per-card seed, drawn round
+  `sketch_body(rect)`), replacing the straight "lift" ring that didn't match the sketch; the card's ink
+  box is thicker (2.3 px). In sketch mode the card's margins include the sketch inset + shadow strip so
+  the gap inside the box is even. The Friends sidebar icon is drawn per theme
+  (`theme_presets._people_pixmap`, used by `glyph_pixmap("friends.png")` for every theme; tab colour,
+  glow/outline). The preview's overlay / favourite / filters buttons use the theme's button fill and
+  line (they used `card_text_color` as fill, which is light-on-light in dark themes); the keyboard
+  overlay glyph uses the theme's icon colour.
+- **Simple Cards even padding**: the info box has no side/bottom padding in simple mode, so the gap
+  above, beside and below the content is the card's own `ui_padding`.
+- **Colour Thumbnails** (`appearance.theme_color_thumbs`): `_thumb_treatment()` returns "" so themes
+  with a thumbnail treatment (`Preset.thumb`, Newspaper's halftone) keep colour; the checkbox is enabled
+  only for such themes. Theme picker previews follow it.
+- **Deep Appearance**: `SettingsPage._split_deep_appearance` moves the rows named in
+  `_DEEP_APPEARANCE_ROWS` (padding, outline width/colour, border widths/brightness/multipliers/images/
+  hue, icon sizes) out of the Appearance form into a folded `deep_appearance` widget opened by
+  "Deep Appearance ▸". The widgets are unchanged, so saving is untouched. Test: `test_deep_appearance`.
 - **Random Theme on Launch**: `appearance.random_theme` / `random_theme_pool` (comma-separated ids,
   "" = all). `gui/random_theme.pick_on_launch()` runs first thing in `gui/main.main()` (before anything
   reads the theme) and saves the pick; it never repeats the last theme when the pool has more than

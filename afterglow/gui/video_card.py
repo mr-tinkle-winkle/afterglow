@@ -326,6 +326,8 @@ def _thumb_treatment() -> str:
     p = theme_presets.active()
     if p is None or not getattr(p, "thumb", ""):
         return ""
+    if getattr(config_module.load_readonly().appearance, "theme_color_thumbs", False):
+        return ""                      # Settings > Theme > Colour Thumbnails
     return p.thumb + ("_dark" if theme_presets._dark(p.library_bg) else "")
 
 
@@ -459,11 +461,18 @@ class VideoCard(QWidget):
             return
 
         outer_layout = QVBoxLayout(self)
-        outer_layout.setContentsMargins(
-            self._appearance.ui_padding, self._appearance.ui_padding,
-            self._appearance.ui_padding, self._appearance.ui_padding,
-        )
-        outer_layout.setSpacing(self._appearance.ui_padding)
+        pad = self._appearance.ui_padding
+        ml = mt = mr = mb = pad
+        if theme_fx.sketch_cards():
+            # Newspaper's sketched box sits inset from the card, with the hatched
+            # shadow strip on the right and bottom: keep the gap inside the box even
+            sb = theme_fx.sketch_body(QRectF(0, 0, 1000, 1000))
+            ml += sb.left()
+            mt += sb.top()
+            mr += 1000 - sb.right()
+            mb += 1000 - sb.bottom()
+        outer_layout.setContentsMargins(int(ml), int(mt), int(mr), int(mb))
+        outer_layout.setSpacing(pad)
 
         display_settings = settings.filter_display
         info_settings = settings.card_info
@@ -543,6 +552,11 @@ class VideoCard(QWidget):
         # ---- info box: title, info/date lines, below-location icons, tag names ----
         self.info_box = _InfoBox(self._appearance)
         info_layout = self.info_box.content_layout
+        if self._simple:
+            # Simple Cards: the same gap all round -- the card's own margin under the
+            # last line, as above the thumbnail and beside it (no info-box padding
+            # added on top, and the info box's own sides match the thumbnail's)
+            info_layout.setContentsMargins(0, pad, 0, 0)
 
         self.title_label = OutlinedLabel()
         # Word wrap is now permanently off (was previously toggled by

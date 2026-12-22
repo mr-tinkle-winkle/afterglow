@@ -108,7 +108,7 @@ def paint_theme_preview(g: QPainter, rect: QRectF, p) -> None:
         thumb = QRectF(card.left() + 5, card.top() + 8, card.width() - 10, ch * 0.58)
         a, b, ground = _SCENES[i]
         sky = QLinearGradient(0, thumb.top(), 0, thumb.bottom())
-        if p.thumb == "halftone":
+        if p.thumb == "halftone" and not getattr(config_module.load_readonly().appearance, "theme_color_thumbs", False):
             a, b, ground = "#9a9a9a", "#d8d8d8", "#3a3a3a"
         sky.setColorAt(0, QColor(a))
         sky.setColorAt(1, QColor(b))

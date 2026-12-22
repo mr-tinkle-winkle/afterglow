@@ -82,6 +82,12 @@ the Local / Uploaded pages.
 Hold Ctrl and scroll over the Library (or a friend's library) to make the cards bigger or smaller;
 Ctrl+0 goes back to the normal size.
 
+**Colour Thumbnails** (Settings > General > Theme): themes that print thumbnails in black and white
+(Newspaper) show them in colour instead.
+
+**Deep Appearance** (Settings > Appearance): the fine-grained knobs (exact padding, border widths and
+brightnesses, border images, icon sizes) are folded under this button; the everyday options stay on top.
+
 **Random Theme on Launch** (Settings > General > Theme): every time afterglow opens it switches to one
 of the themes you tick under **Themes…** (all of them by default), never the same one twice in a row.
 

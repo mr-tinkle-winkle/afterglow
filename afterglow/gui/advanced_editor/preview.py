@@ -41,6 +41,9 @@ AUDIO_START_TIMEOUT_NS = 3_000_000_000
 HANDLE_R = 6
 
 
+PLAY_DECODE_BUDGET = 0.022     # seconds of decoding per shown frame while playing
+
+
 class AudioOut:
     """Push-mode stereo float output at the renderer's rate.
 
@@ -943,6 +946,9 @@ class PreviewPanel(QWidget):
             self.ctl.set_playhead(0.0)
             self._own_move = False
         self._playing = True
+        # decode what fits in a frame's time, never stall on a sped-up clip
+        # (media.VideoSource.frame_at budget); exact frames again once stopped
+        self.renderer.decode_budget = PLAY_DECODE_BUDGET
         self._t0 = self.ctl.playhead
         self._clock.start()
         self._start_clock()
@@ -992,6 +998,9 @@ class PreviewPanel(QWidget):
         self._playing = False
         self._timer.stop()
         self.audio.pause()
+        if self.renderer is not None:
+            self.renderer.decode_budget = None
+            self.request_frame()             # the exact frame where it stopped
         if self.audio.is_open:
             self._idle_clock.start()
             self._idle_timer.start()

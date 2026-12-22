@@ -347,6 +347,7 @@ class AppearanceSettings:
     theme_texture: bool = True           # the theme's texture, for themes that offer one (Newspaper: paper)
     paper_style: str = "lined"           # that paper: "lined" (ruled lines + margin) or "newsprint" (grain)
     theme_animations: bool = True        # the theme's moving backdrop and card animations
+    theme_color_thumbs: bool = False     # themes that print thumbnails monochrome (Newspaper): keep them in colour
     # Random Theme on Launch (gui/random_theme.py): each start picks one of
     # random_theme_pool (comma-separated theme ids; "" = every theme), never the
     # one used last time when there's a choice

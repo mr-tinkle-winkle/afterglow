@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections import OrderedDict
 from fractions import Fraction
 
@@ -25,6 +26,7 @@ import numpy as np
 
 AUDIO_RATE = 48000
 _FRAME_EPS = 1e-4
+_SEEK_AHEAD_MIN = 0.12          # seconds: below this gap, always decode forward
 _FORWARD_DECODE_LIMIT = 2.0      # seconds: decode forward instead of seeking if within this
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 GIF_EXTS = {".gif"}
@@ -83,6 +85,15 @@ class VideoSource:
         self._cur = None          # (t, frame)
         self._pending = None      # next decoded frame, (t, frame) -- not yet on screen
         self._eof = False
+        # keyframes seen: the last one's time and the longest gap between two
+        # (so "t is past last_key + gap" means a later keyframe exists before t,
+        # and seeking there beats decoding every frame in between)
+        self._last_key: "float | None" = None
+        self._gop = 0.0
+        # every keyframe's time, read from the packets alone (no decoding) on a
+        # background thread -- exact "is there a keyframe between here and t?"
+        self._keys: "list[float] | None" = None
+        self._indexing = False     # started the first time frames are asked for far apart
 
     def close(self) -> None:
         try:
@@ -113,12 +124,59 @@ class VideoSource:
         except (StopIteration, av.error.EOFError):
             self._eof = True
             return None
-        return (self._t(f), f)
+        ft = self._t(f)
+        if getattr(f, "key_frame", False):
+            if self._last_key is not None and ft > self._last_key + _FRAME_EPS:
+                self._gop = max(self._gop, min(ft - self._last_key, 30.0))
+            self._last_key = ft
+        return (ft, f)
 
-    def frame_at(self, t: float):
+    def _index_keyframes(self) -> None:
+        try:
+            with av.open(self.path) as c:
+                st = c.streams.video[0]
+                tb = st.time_base
+                origin = (c.start_time / av.time_base) if c.start_time is not None else 0.0
+                keys = []
+                for pkt in c.demux(st):
+                    if pkt.is_keyframe and pkt.pts is not None:
+                        keys.append(float(pkt.pts * tb) - origin)
+            keys.sort()
+            self._keys = keys
+        except Exception:  # noqa: BLE001 -- the decode-time guess still works
+            pass
+
+    def _seek_ahead_pays(self, cur_t: float, t: float) -> bool:
+        """Jumping from cur_t to t: seek (to the keyframe at or before t) rather
+        than decode every frame in between? Always for a long jump; for a
+        shorter one only when a later keyframe is known to lie before t (a
+        sped-up clip in playback asks for frames many frames apart: decoding
+        all of them was what froze the Editor)."""
+        if t - cur_t > _FORWARD_DECODE_LIMIT:
+            return True
+        if t - cur_t < _SEEK_AHEAD_MIN:
+            return False               # a few frames: decoding them beats any seek
+        if not self._indexing:
+            self._indexing = True
+            threading.Thread(target=self._index_keyframes, daemon=True).start()
+        keys = self._keys
+        if keys is not None:
+            import bisect
+            i = bisect.bisect_right(keys, t + _FRAME_EPS) - 1
+            return i >= 0 and keys[i] > cur_t + _FRAME_EPS
+        return (self._gop > 0 and self._last_key is not None
+                and t >= self._last_key + self._gop + _FRAME_EPS)
+
+    def frame_at(self, t: float, budget: "float | None" = None):
         """av.VideoFrame on screen at source time t (clamped to the
-        first/last frame). None only if the file has no decodable frames."""
+        first/last frame). None only if the file has no decodable frames.
+
+        budget (seconds, playback only): stop decoding when it runs out and
+        return the newest frame decoded so far -- a fast-moving playhead then
+        gets a slightly late picture instead of stalling until every frame up
+        to t is decoded. The next call carries on from there."""
         t = max(0.0, t)
+        deadline = (time.perf_counter() + budget) if budget else None
         cur = self._cur
         if cur is not None and cur[0] <= t + _FRAME_EPS:
             nxt = self._pending
@@ -126,11 +184,13 @@ class VideoSource:
                 return cur[1]
             if self._eof and nxt is None:
                 return cur[1]          # holding the last frame past the end
-            if t - cur[0] > _FORWARD_DECODE_LIMIT:
+            if self._seek_ahead_pays(cur[0], t):
                 self._seek(t)
         else:
             self._seek(t)
         while True:
+            if deadline is not None and self._cur is not None and time.perf_counter() > deadline:
+                return self._cur[1]
             item = self._next()
             if item is None:
                 return self._cur[1] if self._cur else None

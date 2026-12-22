@@ -48,6 +48,7 @@ from .mpv_widget import MpvVideoWidget
 from .rounded_rect import rounded_rect_path
 from .resources import resource_qpixmap
 from .overlay_icons import overlay_icon
+from . import theme_presets as _tp
 from .. import overlay_support
 from .video_card import _format_duration, _format_file_size, _format_date, FAVORITE_STAR
 
@@ -477,7 +478,11 @@ class VideoPreviewContent(QWidget):
         # ever edited in the Editor.
         self.overlay_btn = CustomButton()
         self.overlay_btn.set_circular(_HEADER_BTN_SIZE)
-        self.overlay_btn.set_fill_color(appearance.card_text_color)
+        if _tp.active() is None:
+            self.overlay_btn.set_fill_color(appearance.card_text_color)
+        else:                              # a theme: its own button fill + line keep the icon readable
+            self.overlay_btn.set_fill_color(_tp.active().btn_fill or _tp.active().accent)
+            self.overlay_btn.set_outline(_tp.active().btn_line or None, _tp.active().btn_line_w)
         self.overlay_btn.clicked.connect(self._toggle_overlay)
         self.overlay_btn.hide()
         info_row.addWidget(self.overlay_btn)
@@ -485,13 +490,21 @@ class VideoPreviewContent(QWidget):
         info_row.addSpacing(8)
         self.favorite_btn = CustomButton()
         self.favorite_btn.set_circular(_HEADER_BTN_SIZE)
-        self.favorite_btn.set_fill_color(appearance.card_text_color)
+        if _tp.active() is None:
+            self.favorite_btn.set_fill_color(appearance.card_text_color)
+        else:                              # a theme: its own button fill + line keep the icon readable
+            self.favorite_btn.set_fill_color(_tp.active().btn_fill or _tp.active().accent)
+            self.favorite_btn.set_outline(_tp.active().btn_line or None, _tp.active().btn_line_w)
         self.favorite_btn.clicked.connect(self._toggle_favorite)
         info_row.addWidget(self.favorite_btn)
         info_row.addSpacing(8)
         self.filters_btn = CustomButton()
         self.filters_btn.set_circular(_HEADER_BTN_SIZE)
-        self.filters_btn.set_fill_color(appearance.card_text_color)
+        if _tp.active() is None:
+            self.filters_btn.set_fill_color(appearance.card_text_color)
+        else:                              # a theme: its own button fill + line keep the icon readable
+            self.filters_btn.set_fill_color(_tp.active().btn_fill or _tp.active().accent)
+            self.filters_btn.set_outline(_tp.active().btn_line or None, _tp.active().btn_line_w)
         self.filters_btn.set_icon_pixmap(resource_qpixmap("filters_icon.png"))
         self.filters_btn.setToolTip("Filters")
         self.filters_btn.clicked.connect(self._toggle_filters_panel)

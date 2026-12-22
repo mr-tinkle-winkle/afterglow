@@ -99,7 +99,7 @@ ICON_NAMES = (
     "favorite_star_icon.png", "favorite_star_off_icon.png",
 )
 
-TAB_ICONS = ("library.png", "editor.png", "settings.png", "local_videos.png", "uploaded_videos.png")
+TAB_ICONS = ("library.png", "editor.png", "settings.png", "local_videos.png", "uploaded_videos.png", "friends.png")
 
 PRESETS: "dict[str, Preset]" = {}
 
@@ -369,7 +369,7 @@ _add(Preset(
                tab_uploaded="The Wire", header_title="The Afterglow Gazette", header_sub="Late Edition · {count} stories",
                search="Search the archive", empty_local="No news yet. Go make some.",
                empty_uploaded="Nothing on the wire yet.", badge_uploaded="ON THE WIRE", fav="★"),
-    backdrop="newsprint", enter="fade", hover="lift", decor="column", title_style="masthead",
+    backdrop="newsprint", enter="fade", hover="sketch", decor="column", title_style="masthead",
     texture="paper", thumb="halftone", shadow="#3a2e1640", shadow_offset=4,
     dark=dict(app_bg="#0e0d0b", library_bg="#121110", card_bg="#221f1b", accent="#141311", tab="#e9e3d5",
               shadow="#000000b0",
@@ -680,9 +680,11 @@ def display_font(px: float, p: "Preset | None" = None):
 def glyph_pixmap(name: str):
     """A theme's icon for a bundled resource name, or None (use the PNG)."""
     p = active()
-    if p is None or name not in p.glyphs:
+    if p is None or (name not in p.glyphs and name != "friends.png"):
         return None
     color = p.tab_fg if (p.tab_fg and name in TAB_ICONS) else p.icon
+    if name not in p.glyphs:                   # friends.png: no font glyph fits, so it's drawn
+        return _people_pixmap(p, color)
     text, family = p.glyphs[name]
     if plain_text() and (family is None or family == MONO) and any(ch.isalnum() for ch in text):
         text, family = PLAIN_GLYPHS.get(name, (text, family))     # a WORD as an icon: a symbol instead
@@ -723,6 +725,59 @@ def glyph_pixmap(name: str):
     if p.icon_outline:
         painter.strokePath(path, QPen(_qcolor(p.icon_outline), 16, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     painter.fillPath(path, _qcolor(color))
+    painter.end()
+    _glyph_cache[key] = pm
+    return pm
+
+
+def _people_pixmap(p, color):
+    """Two people, one behind the other, in the theme's icon colour (and its
+    glow / outline): the Friends icon for every theme."""
+    key = (p.id, color, "friends.png", "people")
+    if key in _glyph_cache:
+        return _glyph_cache[key]
+    from PySide6.QtCore import Qt, QRectF
+    from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
+    S = float(GLYPH_PX)
+    pm = QPixmap(GLYPH_PX, GLYPH_PX)
+    pm.fill(Qt.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.Antialiasing)
+
+    def person(cx, top, scale):
+        path = QPainterPath()
+        hr = S * 0.13 * scale
+        path.addEllipse(QRectF(cx - hr, top, hr * 2, hr * 2))
+        bw, bh = S * 0.46 * scale, S * 0.30 * scale
+        by = top + hr * 2 + S * 0.035 * scale
+        body = QPainterPath()
+        body.moveTo(cx - bw / 2, by + bh)
+        body.lineTo(cx - bw / 2, by + bh * 0.5)
+        body.quadTo(cx - bw / 2, by, cx, by)
+        body.quadTo(cx + bw / 2, by, cx + bw / 2, by + bh * 0.5)
+        body.lineTo(cx + bw / 2, by + bh)
+        body.closeSubpath()
+        path.addPath(body)
+        return path
+
+    back = person(S * 0.62, S * 0.17, 0.92)
+    front = person(S * 0.40, S * 0.25, 1.0)
+    gap = QPainterPath()                     # a thin gap where the front one overlaps
+    gap.addPath(front)
+    stroker_pen = QPen(Qt.black, S * 0.05)
+    from PySide6.QtGui import QPainterPathStroker
+    st = QPainterPathStroker(stroker_pen)
+    back = back.subtracted(front.united(st.createStroke(front)))
+    full = back.united(front)
+    if p.icon_glow:
+        glow = _qcolor(p.icon_glow)
+        for w, a in ((28, 40), (18, 70), (10, 110)):
+            glow.setAlpha(a)
+            painter.strokePath(full, QPen(glow, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    if p.icon_outline:
+        painter.strokePath(full, QPen(_qcolor(p.icon_outline), 16, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.fillPath(back, _qcolor(color))
+    painter.fillPath(front, _qcolor(color))
     painter.end()
     _glyph_cache[key] = pm
     return pm

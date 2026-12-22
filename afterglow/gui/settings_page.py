@@ -651,6 +651,11 @@ class SettingsPage(QWidget):
         self.theme_plain_check.setToolTip("Keep the theme's look but use plain words: \"Search\" instead of "
                                           "\"Search the archive\", \"Editor\" instead of \"The Press Room\".")
         form.addRow("Toned Down Text:", self.theme_plain_check)
+        self.theme_color_thumbs_check = CustomCheckBox()
+        self.theme_color_thumbs_check.setChecked(bool(getattr(a, "theme_color_thumbs", False)))
+        self.theme_color_thumbs_check.setToolTip("Themes that print clip thumbnails in black and white "
+                                                 "(Newspaper's halftone): show them in colour instead.")
+        form.addRow("Colour Thumbnails:", self.theme_color_thumbs_check)
         # Random Theme on Launch (gui/random_theme.py)
         self.random_theme_check = CustomCheckBox()
         self.random_theme_check.setChecked(bool(getattr(a, "random_theme", False)))
@@ -752,6 +757,7 @@ class SettingsPage(QWidget):
         self.theme_texture_check.setEnabled(bool(p and p.texture))
         self.paper_style_combo.setEnabled(bool(p and p.texture) and self.theme_texture_check.isChecked())
         self.theme_plain_check.setEnabled(p is not None)
+        self.theme_color_thumbs_check.setEnabled(bool(p and p.thumb))
         changed = self._theme_choice() != self._running_theme
         self.theme_restart_btn.setVisible(changed)
         self.theme_status.setText("Saved — restart the window to switch." if changed else "")
@@ -1088,7 +1094,64 @@ class SettingsPage(QWidget):
         note.setWordWrap(True)
         form.addRow("", note)
 
+        self._split_deep_appearance(form)
         return group
+
+    # The fine-grained appearance knobs (exact paddings, border widths and
+    # brightnesses, border images, icon sizes...) live under "Deep Appearance",
+    # folded away until asked for; the everyday ones stay on top.
+    _DEEP_APPEARANCE_ROWS = (
+        "Padding:", "Card Text Outline Color:", "Card Text Outline Width:",
+        "Inactive Border Width:", "Inactive Border Brightness:", "Active Border Width:",
+        "Active Border Brightness:", "Library Border Brightness Multiplier:",
+        "Editor Border Brightness Multiplier:", "Settings Border Brightness Multiplier:",
+        "Sidebar Border Image:", "Sidebar Border Hue Shift:", "Border around Settings?",
+        "Unedited/Selected Border Width:", "Unedited Highlight Brightness:", "Unedited Border Image:",
+        "Unedited Border Hue Shift:", "Selected Border Image:", "Filter Icons Size:",
+        "Library Icon Size (sidebar):", "Editor Icon Size (sidebar):", "Settings Icon Size (sidebar):",
+        "Saved Videos Icon Size (Library tab):", "Uploaded Videos Icon Size (Library tab):",
+    )
+
+    def _split_deep_appearance(self, form: QFormLayout) -> None:
+        """Move the Deep Appearance rows out of `form` into a folded section
+        at its end, opened by a "Deep Appearance ▸" button."""
+        deep = QWidget()
+        deep_form = QFormLayout(deep)
+        deep_form.setContentsMargins(16, 4, 0, 4)
+        moved = 0
+        row = 0
+        while row < form.rowCount():
+            item = form.itemAt(row, QFormLayout.LabelRole)
+            lab = item.widget() if item is not None else None
+            text = lab.text() if isinstance(lab, QLabel) else ""
+            if text in self._DEEP_APPEARANCE_ROWS:
+                taken = form.takeRow(row)
+                field = taken.fieldItem
+                label_w = taken.labelItem.widget() if taken.labelItem is not None else None
+                if field is not None and field.widget() is not None:
+                    deep_form.addRow(label_w, field.widget())
+                elif field is not None and field.layout() is not None:
+                    deep_form.addRow(label_w, field.layout())
+                moved += 1
+                continue
+            row += 1
+        self.deep_appearance_btn = CustomButton("Deep Appearance  ▸")
+        self.deep_appearance_btn.setProperty("_ag_no_autosave", True)
+        self.deep_appearance_btn.setToolTip("Exact paddings, border widths and brightnesses, border images, icon sizes")
+        self.deep_appearance = deep
+        deep.setVisible(False)
+
+        def toggle():
+            on = deep.isHidden()
+            deep.setVisible(on)
+            self.deep_appearance_btn.setText("Deep Appearance  ▾" if on else "Deep Appearance  ▸")
+        self.deep_appearance_btn.clicked.connect(toggle)
+        btn_row = QHBoxLayout()
+        btn_row.addWidget(self.deep_appearance_btn)
+        btn_row.addStretch(1)
+        form.addRow("", btn_row)
+        form.addRow(deep)
+        self._deep_appearance_count = moved
 
     def _build_editor_group(self) -> QWidget:
         """The "Editor" header: Advanced Editor preferences."""
@@ -1524,6 +1587,7 @@ class SettingsPage(QWidget):
         a.theme_dark = self.theme_dark_check.isChecked()
         a.theme_animations = self.theme_anim_check.isChecked()
         a.random_theme = self.random_theme_check.isChecked()
+        a.theme_color_thumbs = self.theme_color_thumbs_check.isChecked()
         a.random_theme_pool = self._random_theme_pool
         a.theme_texture = self.theme_texture_check.isChecked()
         a.paper_style = self.paper_style_combo.currentData() or "lined"
