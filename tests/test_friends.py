@@ -189,8 +189,13 @@ w.friends_nav_btn.click()
 for _ in range(30):
     app.processEvents(); time.sleep(0.01)
 page = w.friends_page
-check(w.stack.currentIndex() == _FRIENDS_INDEX and [r.friend.name for r in page.rows] == ["Sam"], "Friends page lists them")
+check(w.stack.currentIndex() == _FRIENDS_INDEX and [r.friend.name for r in page.rows] == ["Alex", "Sam"]
+      and page.rows[0].friend.is_me and "(you)" in page.rows[0].name_label.text(),
+      "Friends page lists you first (your own profile, as friends see it), then them")
 page.rows[0].click(); app.processEvents()
+check(page.library_view.friend.is_me and len(page.library_view._cards) == 1, "your own profile opens your shared clips")
+page.library_view.back_requested.emit(); app.processEvents()
+page.rows[1].click(); app.processEvents()
 lv = page.library_view
 check(page.stack.currentWidget() is lv and len(lv._cards) == 1, "clicking a friend opens their library")
 lv._active = {"Clutch"}; lv._apply()

@@ -143,7 +143,7 @@ class FriendRow(QAbstractButton):
         self.avatar = Avatar(friend.avatar, 72, friend.name)
         lay.addWidget(self.avatar)
         text = QVBoxLayout()
-        self.name_label = QLabel(friend.name)
+        self.name_label = QLabel(friend.name + ("  (you)" if friend.is_me else ""))
         f = self.name_label.font()
         f.setPointSizeF(f.pointSizeF() * 1.35)
         f.setBold(True)
@@ -151,7 +151,8 @@ class FriendRow(QAbstractButton):
         self.desc_label = QLabel(friend.description)
         self.desc_label.setWordWrap(True)
         n = len(friend.clips)
-        self.count_label = QLabel(f"{n} edited clip{'s' if n != 1 else ''}")
+        self.count_label = QLabel(f"{n} edited clip{'s' if n != 1 else ''}"
+                                  + ("  ·  what your friends see" if friend.is_me else ""))
         for w in (self.name_label, self.desc_label, self.count_label):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
             _text_color(w, True, dim=w is not self.name_label)
@@ -254,7 +255,7 @@ class FriendClipCard(QWidget):
         play = menu.addAction("Play")
         copy = menu.addAction("Copy")
         loc = menu.addAction("Open Location")
-        save = menu.addAction("Save to My Library")
+        save = menu.addAction("Save to My Library") if not self.friend.is_me else None
         yt = menu.addAction("Copy YouTube Link") if self.clip.youtube else None
         chosen = menu.exec(e.globalPos())
         if chosen is None:
@@ -267,7 +268,7 @@ class FriendClipCard(QWidget):
         elif chosen == loc:
             from .open_location import show_in_file_manager
             show_in_file_manager([str(self.clip.path)])
-        elif chosen == save:
+        elif save is not None and chosen == save:
             self._page.save_to_library(self.clip)
         elif yt is not None and chosen == yt:
             from PySide6.QtWidgets import QApplication
@@ -282,7 +283,7 @@ class _FiltersMenu(QMenu):
     def contextMenuEvent(self, e) -> None:
         action = self.actionAt(e.pos())
         name = action.data() if action is not None else None
-        if not name:
+        if not name or getattr(self, "_is_me", False):     # your own filters: nothing to download
             return
         sub = QMenu(self)
         dl = sub.addAction("Download Filter")
@@ -369,7 +370,7 @@ class FriendLibraryView(QWidget):
     def show_friend(self, friend) -> None:
         self.friend = friend
         self._active = {t for t in self._active if t in friend.filters}
-        self.name_label.setText(friend.name)
+        self.name_label.setText(friend.name + ("  (you)" if friend.is_me else ""))
         self.desc_label.setText(friend.description)
         self.desc_label.setVisible(bool(friend.description))
         self.avatar.set_path(friend.avatar)
@@ -441,6 +442,7 @@ class FriendLibraryView(QWidget):
         if self.friend is None:
             return
         menu = _FiltersMenu(self)
+        menu._is_me = bool(self.friend.is_me)
         menu.setToolTipsVisible(True)
         if not self.friend.filters:
             a = menu.addAction("No filters")
@@ -457,7 +459,7 @@ class FriendLibraryView(QWidget):
                 a.setData(name)
                 a.setCheckable(True)
                 a.setChecked(name in self._active)
-                a.setToolTip("Right-click: Download Filter")
+                a.setToolTip("" if self.friend.is_me else "Right-click: Download Filter")
                 pm = _filter_icon(info)
                 if pm is not None:
                     a.setIcon(pm)
@@ -689,8 +691,10 @@ class FriendsPage(QWidget):
         self._signature = None
 
     def refresh(self) -> None:
-        friends = friends_mod.list_friends()
-        sig = tuple((f.id, f.updated, f.name, f.description, str(f.avatar), len(f.clips)) for f in friends)
+        # you first (your own profile, as friends see it), then your friends
+        mine = friends_mod.me()
+        friends = ([mine] if mine is not None else []) + friends_mod.list_friends()
+        sig = tuple((f.id, f.updated, f.name, f.description, str(f.avatar), len(f.clips), f.is_me) for f in friends)
         if sig == self._signature:
             return
         self._signature = sig

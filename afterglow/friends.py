@@ -348,6 +348,7 @@ class Friend:
     clips: list = field(default_factory=list)
     filters: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
+    is_me: bool = False          # your own profile (your folder), as friends see it
 
 
 def _load_friend(d: Path) -> "Friend | None":
@@ -401,6 +402,17 @@ def list_friends(settings=None) -> list:
         if f is not None:
             out.append(f)
     return sorted(out, key=lambda f: f.name.lower())
+
+
+def me(settings=None) -> "Friend | None":
+    """Your own profile, read back from your folder exactly as friends get it."""
+    d = my_dir(settings)
+    if d is None or not (d / PROFILE).is_file():
+        return None
+    f = _load_friend(d)
+    if f is not None:
+        f.is_me = True
+    return f
 
 
 def has_friends(settings=None) -> bool:
