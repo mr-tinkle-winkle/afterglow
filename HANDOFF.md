@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 77 suites pass (`test_speed_playback` -- now with speed proxies --, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 78 suites pass (`test_medal` newest, then `test_speed_playback`, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -99,6 +99,27 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   frame. `Renderer.decode_budget` is set to `PLAY_DECODE_BUDGET` (22 ms) only while the preview
   plays; stop() clears it and re-renders the exact frame. Export and scrubbing stay exact. Same clip:
   ~25-30 fps, < 75 ms worst (2-core sandbox). Test: `test_speed_playback`.
+- **Medal profiles in Friends** (afterglow_46; `afterglow/medal.py`, UNOFFICIAL): Medal's public
+  clips API was retired (docs archived Aug 2026), so this uses medal.tv's own web API the way a
+  logged-out visitor's browser does (found from the site's JS bundle): `POST /api/users`
+  `{userName:"guest", email:"guest", password:<uuid>}` -> `auth.userId/key` (kept in
+  DATA_DIR/medal_auth.json, 0600; remade on 401); every call sends `X-Authentication: <id>,<key>` and
+  `Medal-User-Agent: Medal-Nextjs/1.0 (simplified_signup)`. `users?username=` -> profile;
+  `content?userId=&privacy=0&limit=24&offset=&sortDirection=DESC` -> clips with a signed `contentUrl`
+  (.mp4, expires at `urlsExpireAt`); `requireLogin` clips give guests a "privacy-protected"
+  placeholder, so they're marked `login` (no url; open on medal.tv). `users/<id>/following/mutual`
+  for Add My Medal Mutuals (best effort). 429 waits for Retry-After (<= 30 s). `sync_profile` caches
+  profile + clips + avatar + thumbnails in ~/.cache/afterglow/medal/<userId>/; `load_friend` makes a
+  `friends.Friend(source="medal")` whose `FriendClip`s carry `source/url/page/login/expires/medal_id`
+  (`path` = the clip page). `fresh_url` re-syncs the profile when a link has run out.
+  GUI: `friends_page.MedalSync` (worker thread; at start if profiles exist, when Friends shows, every
+  30 min, after settings change) + `medal_profiles()`; rows say "N newest of TOTAL Medal clips" and
+  "couldn't refresh: ..." on errors; a Medal library hides Filters, shows Open on Medal; cards of
+  sign-in-only clips say so; Play refreshes an expired link first; Save to My Library downloads
+  (thread) and tags "Medal" + the game. Settings > Friends > Medal: Your Medal Profile, Medal Friends
+  (QPlainTextEdit -> `_schedule_autosave` by hand), Clips per Profile, Add My Medal Mutuals, Refresh
+  Medal Now. `FriendsSettings.medal_me/medal_friends/medal_max_clips`. The Friends sidebar button
+  shows for Medal profiles alone (`MainWindow._has_friends`). Test: `test_medal` (fake medal.tv).
 - **Simple Cards split in two** (afterglow_45): `appearance.hide_card_filters` (forces
   `card_info.show_filters` off) and `appearance.hide_card_actions` (forces `show_action_buttons` off),
   separate checkboxes in Settings > Appearance; the old merged "length   filters" line is gone (cards

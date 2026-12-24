@@ -105,12 +105,125 @@ class FriendsSettingsPage(QWidget):
         self.id_label.setStyleSheet("color: gray;")
         form.addRow("", self.id_label)
         outer.addWidget(group)
+
+        # Medal (afterglow/medal.py): public Medal profiles in the Friends tab
+        mgroup = CustomGroupBox("Medal")
+        mform = mgroup.make_layout(QFormLayout)
+        mnote = QLabel("Show public Medal clips in the Friends tab -- yours and your Medal friends'. "
+                       "Unofficial (Medal has no clips API anymore): afterglow reads medal.tv's own web "
+                       "pages as a logged-out visitor, so private clips never show and it can stop working "
+                       "if Medal changes their site. Clips play here; Save to My Library downloads one.")
+        mnote.setWordWrap(True)
+        mform.addRow(mnote)
+        self.medal_me_edit = CustomLineEdit(f.medal_me)
+        self.medal_me_edit.setPlaceholderText("medal.tv/u/yourname (or just the name)")
+        mform.addRow("Your Medal Profile:", self.medal_me_edit)
+        from PySide6.QtWidgets import QPlainTextEdit
+        self.medal_friends_edit = QPlainTextEdit(f.medal_friends)
+        self.medal_friends_edit.setPlaceholderText("One Medal profile link or name per line")
+        self.medal_friends_edit.setFixedHeight(110)
+        self.medal_friends_edit.textChanged.connect(self._medal_text_changed)
+        mform.addRow("Medal Friends:", self.medal_friends_edit)
+        from PySide6.QtWidgets import QSpinBox
+        self.medal_max_spin = QSpinBox()
+        self.medal_max_spin.setRange(12, 1000)
+        self.medal_max_spin.setSingleStep(24)
+        self.medal_max_spin.setValue(int(f.medal_max_clips or 100))
+        self.medal_max_spin.setToolTip("How many of each profile's newest clips to fetch")
+        mform.addRow("Clips per Profile:", self.medal_max_spin)
+        mrow = QHBoxLayout()
+        self.medal_mutuals_btn = CustomButton("Add My Medal Mutuals")
+        self.medal_mutuals_btn.setProperty("_ag_no_autosave", True)
+        self.medal_mutuals_btn.setToolTip("Adds the people you follow on Medal who follow you back "
+                                          "(if Medal shows that list to afterglow)")
+        self.medal_mutuals_btn.clicked.connect(self._add_mutuals)
+        self.medal_refresh_btn = CustomButton("Refresh Medal Now")
+        self.medal_refresh_btn.setProperty("_ag_no_autosave", True)
+        self.medal_refresh_btn.clicked.connect(self._refresh_medal)
+        self.medal_status = QLabel("")
+        self.medal_status.setWordWrap(True)
+        mrow.addWidget(self.medal_mutuals_btn)
+        mrow.addWidget(self.medal_refresh_btn)
+        mrow.addWidget(self.medal_status, stretch=1)
+        mform.addRow("", mrow)
+        outer.addWidget(mgroup)
         outer.addStretch(1)
+        from .friends_page import medal_sync
+        medal_sync().status.connect(self._on_medal_status)
 
         from .friends_page import sync
         sync().status.connect(self._on_status)
         if sync().last_status:
             self.status_label.setText(sync().last_status)
+
+    def _medal_text_changed(self) -> None:
+        # QPlainTextEdit isn't one of the widgets Settings autosaves on: nudge it
+        page = self.parent()
+        while page is not None and not hasattr(page, "_schedule_autosave"):
+            page = page.parent()
+        if page is not None:
+            page._schedule_autosave()
+
+    def _flush(self) -> None:
+        page = self.parent()
+        while page is not None and not hasattr(page, "flush_autosave"):
+            page = page.parent()
+        if page is not None:
+            page.flush_autosave()
+
+    def _refresh_medal(self) -> None:
+        self._flush()
+        from .friends_page import medal_sync
+        from .. import medal
+        if not medal.profiles():
+            self.medal_status.setText("Add your Medal profile or a Medal friend first.")
+            return
+        medal_sync().refresh_stale(force=True)
+
+    def _on_medal_status(self, msg: str) -> None:
+        try:
+            self.medal_status.setText(msg)
+        except RuntimeError:
+            pass
+
+    def _add_mutuals(self) -> None:
+        """Your Medal mutuals (worker thread) -> appended to Medal Friends."""
+        import threading
+        from .. import medal
+        from .friends_page import _Relay
+        me = self.medal_me_edit.text().strip()
+        if not me:
+            self.medal_status.setText("Enter your Medal profile first.")
+            return
+        self.medal_status.setText("Asking Medal for your mutuals…")
+        relay = _Relay(self)
+
+        def work():
+            try:
+                uid = medal.find_user(me)["userId"]
+                people = medal.following(str(uid), mutual=True)
+                relay.done.emit("\n".join("ok:" + str(p.get("userName") or p.get("userId")) for p in people))
+            except Exception as e:  # noqa: BLE001
+                relay.done.emit("err:" + str(e))
+
+        def finished(text: str) -> None:
+            try:
+                if text.startswith("err:"):
+                    self.medal_status.setText("Medal didn't share your mutuals with afterglow: " + text[4:]
+                                              + " Add them by name instead.")
+                    return
+                names = [t[3:] for t in text.splitlines() if t.startswith("ok:")]
+                have = {medal.username_from(l).lower() for l in self.medal_friends_edit.toPlainText().splitlines()}
+                new = [n for n in names if n.lower() not in have]
+                if new:
+                    cur = self.medal_friends_edit.toPlainText().rstrip()
+                    self.medal_friends_edit.setPlainText((cur + "\n" if cur else "") + "\n".join(new))
+                self.medal_status.setText(f"Found {len(names)} mutual{'s' if len(names) != 1 else ''}, "
+                                          f"added {len(new)}.")
+            except RuntimeError:
+                pass
+        relay.done.connect(finished)
+        threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
     def _id_text(f) -> str:
@@ -151,6 +264,15 @@ class FriendsSettingsPage(QWidget):
         f = settings.friends
         before = (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup, f.exclude_by_default)
         f.exclude_by_default = self.exclude_check.isChecked()
+        medal_before = (f.medal_me, f.medal_friends, f.medal_max_clips)
+        f.medal_me = self.medal_me_edit.text().strip()
+        f.medal_friends = self.medal_friends_edit.toPlainText().strip()
+        f.medal_max_clips = self.medal_max_spin.value()
+        if (f.medal_me, f.medal_friends, f.medal_max_clips) != medal_before:
+            from PySide6.QtCore import QTimer as _QT
+            from .friends_page import medal_sync
+            _QT.singleShot(1500, lambda: medal_sync().refresh_stale(
+                force=f.medal_max_clips != medal_before[2]))
         settings.appearance.simple_friend_cards = self.simple_friend_cards_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()

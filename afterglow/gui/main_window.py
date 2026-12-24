@@ -279,8 +279,10 @@ class MainWindow(QMainWindow):
     def _setup_friends(self) -> None:
         from . import friends_page
         from .. import friends as friends_mod
-        self.friends_nav_btn.setVisible(friends_mod.has_friends())
+        self.friends_nav_btn.setVisible(self._has_friends())
         fs = config_module.load_readonly().friends
+        if fs.medal_me.strip() or fs.medal_friends.strip():
+            friends_page.medal_sync().refresh_stale()     # Medal profiles (afterglow/medal.py)
         if fs.folder or fs.exclude_by_default:
             try:
                 friends_mod.ensure_exclude_filter()      # "Exclude from Friends" in every filters menu
@@ -296,9 +298,15 @@ class MainWindow(QMainWindow):
         if watcher is not None:
             watcher.fileChanged.connect(lambda _p: sync.schedule(8000))
 
-    def _check_friends(self) -> None:
+    @staticmethod
+    def _has_friends() -> bool:
+        """A friend's folder in the shared folder, or a Medal profile added."""
         from .. import friends as friends_mod
-        has = friends_mod.has_friends()
+        fs = config_module.load_readonly().friends
+        return bool(fs.medal_me.strip() or fs.medal_friends.strip()) or friends_mod.has_friends()
+
+    def _check_friends(self) -> None:
+        has = self._has_friends()
         if has != self.friends_nav_btn.isVisible():
             self.friends_nav_btn.setVisible(has)
             if not has and self.stack.currentIndex() == _FRIENDS_INDEX:

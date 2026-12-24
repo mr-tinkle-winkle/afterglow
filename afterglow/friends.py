@@ -335,6 +335,13 @@ class FriendClip:
     favorite: bool
     size: int
     youtube: str = ""
+    # a Medal clip (afterglow/medal.py): `path` is its Medal page, `url` the video
+    source: str = ""                 # "" = a friend folder; "medal"
+    url: str = ""                    # the video (signed, runs out at `expires` ms)
+    page: str = ""                   # its page on medal.tv
+    login: bool = False              # Medal plays it only for signed-in viewers
+    expires: int = 0
+    medal_id: str = ""
 
 
 @dataclass
@@ -349,6 +356,12 @@ class Friend:
     filters: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
     is_me: bool = False          # your own profile (your folder), as friends see it
+    # a Medal profile (afterglow/medal.py)
+    source: str = ""             # "" = a friend folder; "medal"
+    medal_name: str = ""
+    medal_total: int = 0         # all their clips on Medal (only the newest are fetched)
+    medal_error: str = ""        # the last refresh failed: why
+    medal_url: str = ""
 
 
 def _load_friend(d: Path) -> "Friend | None":

@@ -148,6 +148,11 @@ class FriendsSettings:
     backup: bool = True              # keep a backup of your settings + library in <folder>/backup
     # Every new clip gets the "Exclude from Friends" filter (remove it from a clip to share it)
     exclude_by_default: bool = False
+    # Medal profiles in the Friends tab (afterglow/medal.py; unofficial, public clips only):
+    # yours (a link or name) and your Medal friends' (one per line)
+    medal_me: str = ""
+    medal_friends: str = ""
+    medal_max_clips: int = 100       # newest clips fetched per Medal profile
 
 
 @dataclass

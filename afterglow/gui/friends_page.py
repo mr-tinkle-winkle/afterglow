@@ -143,7 +143,8 @@ class FriendRow(QAbstractButton):
         self.avatar = Avatar(friend.avatar, 72, friend.name)
         lay.addWidget(self.avatar)
         text = QVBoxLayout()
-        self.name_label = QLabel(friend.name + ("  (you)" if friend.is_me else ""))
+        medal = getattr(friend, "source", "") == "medal"
+        self.name_label = QLabel(friend.name + ("  (you)" if friend.is_me else "") + ("   · Medal" if medal else ""))
         f = self.name_label.font()
         f.setPointSizeF(f.pointSizeF() * 1.35)
         f.setBold(True)
@@ -151,8 +152,15 @@ class FriendRow(QAbstractButton):
         self.desc_label = QLabel(friend.description)
         self.desc_label.setWordWrap(True)
         n = len(friend.clips)
-        self.count_label = QLabel(f"{n} edited clip{'s' if n != 1 else ''}"
-                                  + ("  ·  what your friends see" if friend.is_me else ""))
+        if medal:
+            total = max(friend.medal_total, n)
+            count = f"{n} newest of {total} Medal clip{'s' if total != 1 else ''} (public)"
+            if friend.medal_error:
+                count += f"  ·  couldn't refresh: {friend.medal_error}"
+            self.count_label = QLabel(count)
+        else:
+            self.count_label = QLabel(f"{n} edited clip{'s' if n != 1 else ''}"
+                                      + ("  ·  what your friends see" if friend.is_me else ""))
         for w in (self.name_label, self.desc_label, self.count_label):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
             _text_color(w, True, dim=w is not self.name_label)
@@ -214,6 +222,12 @@ class FriendClipCard(QWidget):
             _text_color(lab, True, dim=True)
             lay.addWidget(lab)
             self.meta_lines.append(lab)
+        if getattr(clip, "login", False):
+            lab = QLabel("Plays on Medal only (sign-in needed)")
+            lab.setWordWrap(True)
+            _text_color(lab, True, dim=True)
+            lay.addWidget(lab)
+            self.meta_lines.append(lab)
         self.meta = self.meta_lines[-1] if self.meta_lines else QLabel("")
         _text_color(self.title, True)
         _text_color(self.thumb, True, dim=True)
@@ -257,6 +271,9 @@ class FriendClipCard(QWidget):
         super().mouseReleaseEvent(e)
 
     def contextMenuEvent(self, e) -> None:
+        if getattr(self.clip, "source", "") == "medal":
+            self._medal_menu(e)
+            return
         menu = QMenu(self)
         play = menu.addAction("Play")
         copy = menu.addAction("Copy")
@@ -279,6 +296,30 @@ class FriendClipCard(QWidget):
         elif yt is not None and chosen == yt:
             from PySide6.QtWidgets import QApplication
             QApplication.clipboard().setText(self.clip.youtube)
+
+
+    def _medal_menu(self, e) -> None:
+        """A Medal clip: Play (inside afterglow), Open on Medal, Copy Link,
+        Save to My Library (downloads it)."""
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWidgets import QApplication
+        menu = QMenu(self)
+        play = menu.addAction("Play") if not self.clip.login else None
+        open_ = menu.addAction("Open on Medal")
+        link = menu.addAction("Copy Link")
+        save = menu.addAction("Save to My Library") if not self.clip.login else None
+        chosen = menu.exec(e.globalPos())
+        if chosen is None:
+            return
+        if chosen == play:
+            self.play_requested.emit(self.clip)
+        elif chosen == open_:
+            QDesktopServices.openUrl(QUrl(self.clip.page))
+        elif chosen == link:
+            QApplication.clipboard().setText(self.clip.page)
+        elif save is not None and chosen == save:
+            self._page.save_to_library(self.clip)
 
 
 # ---------------------------------------------------------------- the filters menu (right-click: Download)
@@ -351,6 +392,12 @@ class FriendLibraryView(QWidget):
         self.filters_btn.setToolTip("Their filters. Right-click one: Download Filter")
         self.filters_btn.clicked.connect(self._open_filters_menu)
         head.addWidget(self.filters_btn)
+        # a Medal profile: its page on medal.tv
+        self.medal_btn = CustomButton("Open on Medal")
+        self.medal_btn.setToolTip("Their profile on medal.tv (afterglow shows their newest public clips)")
+        self.medal_btn.clicked.connect(self._open_medal_profile)
+        self.medal_btn.hide()
+        head.addWidget(self.medal_btn)
         outer.addLayout(head)
         self.status = QLabel("")
         outer.addWidget(self.status)
@@ -376,9 +423,19 @@ class FriendLibraryView(QWidget):
     def show_friend(self, friend) -> None:
         self.friend = friend
         self._active = {t for t in self._active if t in friend.filters}
-        self.name_label.setText(friend.name + ("  (you)" if friend.is_me else ""))
-        self.desc_label.setText(friend.description)
-        self.desc_label.setVisible(bool(friend.description))
+        medal = getattr(friend, "source", "") == "medal"
+        self.name_label.setText(friend.name + ("  (you)" if friend.is_me else "") + ("   · Medal" if medal else ""))
+        desc = friend.description
+        if medal:
+            n, total = len(friend.clips), max(friend.medal_total, len(friend.clips))
+            desc = (desc + "\n" if desc else "") + (
+                f"Newest {n} of {total} public Medal clips. Unofficial: shown through medal.tv's own web API"
+                + (f"  ·  couldn't refresh: {friend.medal_error}" if friend.medal_error else ""))
+        self.desc_label.setText(desc)
+        self.desc_label.setVisible(bool(desc))
+        self.medal_btn.setVisible(medal)
+        self.filters_btn.setVisible(not medal)
+        self.empty.setText("No public Medal clips." if medal else "No edited clips shared yet.")
         self.avatar.set_path(friend.avatar)
         self.avatar._name = friend.name
         for c in self._cards:
@@ -498,9 +555,54 @@ class FriendLibraryView(QWidget):
         self.status.setText(f"Downloaded “{name}” into your filters.")
         QTimer.singleShot(4000, lambda: self.status.setText(""))
 
+    def _open_medal_profile(self) -> None:
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        if self.friend is not None and getattr(self.friend, "medal_url", ""):
+            QDesktopServices.openUrl(QUrl(self.friend.medal_url))
+
+    def _medal_save(self, clip) -> None:
+        """Download a Medal clip into your clips folder (worker thread), then
+        ingest it with a "Medal" filter (and its game)."""
+        from .. import medal
+        clips_dir = config_module.load_readonly().clips_path()
+        stem = library._sanitize_filename_stem(clip.title)
+        dst = library._unique_path(clips_dir, stem, ".mp4")
+        self.status.setText(f"Downloading “{clip.title}” from Medal…")
+        relay = _Relay(self)
+
+        def work():
+            try:
+                medal.download_clip(clip, dst)
+                relay.done.emit("")
+            except Exception as e:  # noqa: BLE001
+                relay.done.emit(str(e))
+
+        def finished(err: str) -> None:
+            if err:
+                self.status.setText("")
+                show_message(self, "Save to My Library", err)
+                return
+            try:
+                library.scan_and_ingest_new_videos()
+                v = next((x for x in library.list_videos() if Path(x.path) == dst), None)
+                if v is not None:
+                    for t in ["Medal"] + list(clip.tags[:1]):
+                        library.add_tag_to_video(v.id, t)
+            except Exception as e:  # noqa: BLE001
+                show_message(self, "Save to My Library", str(e))
+                return
+            self.status.setText(f"Saved “{clip.title}” to your Library.")
+            QTimer.singleShot(4000, lambda: self.status.setText(""))
+        relay.done.connect(finished)
+        threading.Thread(target=work, daemon=True).start()
+
     def save_to_library(self, clip) -> None:
         """A copy of their clip (and its overlay) in your clips folder, with their
         filters (downloaded) applied."""
+        if getattr(clip, "source", "") == "medal":
+            self._medal_save(clip)
+            return
         from .. import overlay_support
         clips_dir = config_module.load_readonly().clips_path()
         stem = library._sanitize_filename_stem(clip.title)
@@ -523,6 +625,44 @@ class FriendLibraryView(QWidget):
         QTimer.singleShot(4000, lambda: self.status.setText(""))
 
     def play(self, clip) -> None:
+        if getattr(clip, "source", "") == "medal":
+            self._play_medal(clip)
+            return
+        self._open_player(clip)
+
+    def _play_medal(self, clip) -> None:
+        """A Medal clip plays from its video link -- fetched again first if it
+        ran out (worker thread). Sign-in-only clips open on medal.tv."""
+        import time
+        from .. import medal
+        if clip.login:
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl(clip.page))
+            return
+        if clip.url and clip.expires / 1000 - time.time() > 60:
+            self._open_player(clip)
+            return
+        self.status.setText("Refreshing the Medal link…")
+        relay = _Relay(self)
+
+        def work():
+            try:
+                relay.done.emit(medal.fresh_url(clip) or "")
+            except Exception:  # noqa: BLE001
+                relay.done.emit("")
+
+        def finished(url: str) -> None:
+            self.status.setText("")
+            if not url:
+                show_message(self, "Medal", "Couldn't get this clip from Medal right now.")
+                return
+            clip.url = url
+            self._open_player(clip)
+        relay.done.connect(finished)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _open_player(self, clip) -> None:
         old = getattr(self, "_player", None)
         if old is not None:
             try:
@@ -600,7 +740,8 @@ class FriendClipPlayer(QWidget):
         files, graph = ([], "")
         if self._sidecar is not None:
             files, graph = overlay_support.preview_graph(self._sidecar, *self._size, self._overlay_on)
-        self.video.load(str(clip.path), files, graph)
+        source = clip.url if getattr(clip, "source", "") == "medal" else str(clip.path)
+        self.video.load(source, files, graph)
         self.video.play()
 
     def _fit(self) -> None:
@@ -704,8 +845,10 @@ class FriendsPage(QWidget):
     def refresh(self) -> None:
         # you first (your own profile, as friends see it), then your friends
         mine = friends_mod.me()
-        friends = ([mine] if mine is not None else []) + friends_mod.list_friends()
-        sig = tuple((f.id, f.updated, f.name, f.description, str(f.avatar), len(f.clips), f.is_me) for f in friends)
+        medal_me, medal_friends = medal_profiles()
+        friends = (([mine] if mine is not None else []) + medal_me + friends_mod.list_friends() + medal_friends)
+        sig = tuple((f.id, f.updated, f.name, f.description, str(f.avatar), len(f.clips), f.is_me,
+                     getattr(f, "medal_error", "")) for f in friends)
         if sig == self._signature:
             return
         self._signature = sig
@@ -735,6 +878,95 @@ class FriendsPage(QWidget):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self.refresh()
+        medal_sync().refreshed.connect(self.refresh, Qt.UniqueConnection)
+        medal_sync().refresh_stale()
+
+
+class _Relay(QObject):
+    """Carries a worker thread's result back to the GUI thread."""
+    done = Signal(str)
+
+
+# ---------------------------------------------------------------- Medal profiles
+
+def medal_profiles() -> "tuple[list, list]":
+    """(your Medal profile, your Medal friends) from the cache (afterglow/medal.py)."""
+    from .. import medal
+    me, others = [], []
+    errors = medal_sync().errors
+    for name, is_me in medal.profiles():
+        key = medal.username_from(name).lower()
+        f = medal.load_friend(name, is_me=is_me, error=errors.get(key, ""))
+        if f is None:
+            continue
+        (me if is_me else others).append(f)
+    others.sort(key=lambda f: f.name.lower())
+    return me, others
+
+
+class MedalSync(QObject):
+    """Keeps the Medal profiles' caches fresh on a worker thread: at start, when
+    the Friends page shows, every 30 minutes, and right after Settings changes."""
+    refreshed = Signal()
+    status = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.errors: dict = {}           # profile name (lowercase) -> last error
+        self._busy = False
+        self._again = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(30 * 60 * 1000)
+        self._timer.timeout.connect(self.refresh_stale)
+        self._timer.start()
+        self._relay = _Relay(self)
+        self._relay.done.connect(self._finished)
+
+    def refresh_stale(self, force: bool = False) -> None:
+        from .. import medal
+        todo = [(n, me) for n, me in medal.profiles()
+                if force or medal.is_stale(medal.cached(n))]
+        if not todo:
+            return
+        if self._busy:
+            self._again = True
+            return
+        self._busy = True
+        self.status.emit("Refreshing Medal profiles…")
+        limit = max(1, int(config_module.load_readonly().friends.medal_max_clips or 100))
+
+        def run():
+            ok = 0
+            for name, _me in todo:
+                key = medal.username_from(name).lower()
+                try:
+                    medal.sync_profile(name, limit)
+                    self.errors.pop(key, None)
+                    ok += 1
+                except Exception as e:  # noqa: BLE001
+                    self.errors[key] = str(e)
+            bad = len(todo) - ok
+            self._relay.done.emit(f"Medal: {ok} profile{'s' if ok != 1 else ''} refreshed"
+                                  + (f", {bad} failed" if bad else ""))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _finished(self, msg: str) -> None:
+        self._busy = False
+        self.status.emit(msg)
+        self.refreshed.emit()
+        if self._again:
+            self._again = False
+            self.refresh_stale()
+
+
+_medal_sync = None
+
+
+def medal_sync() -> MedalSync:
+    global _medal_sync
+    if _medal_sync is None:
+        _medal_sync = MedalSync()
+    return _medal_sync
 
 
 # ---------------------------------------------------------------- publishing your folder
