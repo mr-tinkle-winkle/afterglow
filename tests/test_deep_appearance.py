@@ -32,7 +32,7 @@ check(sp._deep_appearance_count == len(sp._DEEP_APPEARANCE_ROWS),
       f"every Deep Appearance row moved ({sp._deep_appearance_count}/{len(sp._DEEP_APPEARANCE_ROWS)})")
 deep_labels = {w.text() for w in sp.deep_appearance.findChildren(QLabel)}
 check({"Padding:", "Inactive Border Width:", "Filter Icons Size:"} <= deep_labels, "...padding, borders, icon sizes inside")
-check("Simple Cards:" not in deep_labels and "Rounded Corners:" not in deep_labels, "...everyday rows stay on top")
+check("Hide Filters:" not in deep_labels and "Rounded Corners:" not in deep_labels, "...everyday rows stay on top")
 check(sp.deep_appearance.isHidden(), "folded by default")
 sp.deep_appearance_btn.click()
 check(not sp.deep_appearance.isHidden() and "▾" in sp.deep_appearance_btn.text(), "the button opens it")
@@ -69,7 +69,7 @@ near = lambda c: max(abs(QColor(c).red() - ink.red()), abs(QColor(c).green() - i
 check(cols and all(near(c) for c in cols), f"...in the tab ink colour ({cols})")
 
 # Simple Cards: even padding
-s = config.load(); s.appearance.theme = "classic"; s.appearance.simple_cards = True; config.save(s)
+s = config.load(); s.appearance.theme = "classic"; s.appearance.hide_card_actions = True; s.appearance.hide_card_filters = True; config.save(s)
 theme_presets.set_active_for_tests(None)
 import subprocess, shutil
 from afterglow import library
@@ -81,9 +81,11 @@ v = library.list_videos()[0]
 card = video_card.VideoCard(v)
 card.resize(card.sizeHint()); card.show(); app.processEvents()
 vb = card.video_box.geometry()
-top, left, right = vb.top(), vb.left(), card.width() - vb.right() - 1
-last = max((w.geometry().bottom() for w in card.info_box.findChildren(QLabel) if w.isVisible()), default=0)
-bottom = card.height() - (card.info_box.geometry().top() + last) - 1
+ib = card.info_box.geometry()
+top = vb.top()
+left = min(vb.left(), ib.left())                         # to whichever is widest
+right = card.width() - max(vb.right(), ib.right()) - 1
+bottom = card.height() - card.info_box.geometry().bottom() - 1      # classic: a visible info box
 check(abs(top - left) <= 1 and abs(left - right) <= 1 and abs(bottom - top) <= 3,
       f"Simple Cards: even padding (top {top}, left {left}, right {right}, bottom {bottom})")
 

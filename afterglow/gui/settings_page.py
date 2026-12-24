@@ -1057,20 +1057,22 @@ class SettingsPage(QWidget):
             "Uploaded clips whose file was deleted act on the YouTube copy.")
         form.addRow("Merge Local and Uploaded:", self.merge_library_check)
 
-        self.simple_cards_check = CustomCheckBox()
-        self.simple_cards_check.setChecked(bool(getattr(a, "simple_cards", False)))
-        self.simple_cards_check.setToolTip(
-            "Library cards like a friend's library: thumbnail, title and one line with the length and "
-            "filters. No action buttons or filter icons (right-click a card for everything).")
-        form.addRow("Simple Cards:", self.simple_cards_check)
+        self.hide_card_filters_check = CustomCheckBox()
+        self.hide_card_filters_check.setChecked(bool(getattr(a, "hide_card_filters", False)))
+        self.hide_card_filters_check.setToolTip("Library cards show no filter icons or names "
+                                                "(right-click a card > Filters still works).")
+        form.addRow("Hide Filters:", self.hide_card_filters_check)
+        self.hide_card_actions_check = CustomCheckBox()
+        self.hide_card_actions_check.setChecked(bool(getattr(a, "hide_card_actions", False)))
+        self.hide_card_actions_check.setToolTip("Library cards show no Edit / Copy / Filters / Delete buttons "
+                                                "(right-click a card for everything).")
+        form.addRow("Hide Quick Action Buttons:", self.hide_card_actions_check)
         self.simple_friend_layout_check = CustomCheckBox()
         self.simple_friend_layout_check.setChecked(bool(getattr(a, "simple_cards_friend_layout", False)))
         self.simple_friend_layout_check.setToolTip(
-            "With Simple Cards: the exact card a friend's library uses -- a plain card with the "
-            "thumbnail, title and the same info lines (Settings > Friends > Simple Friend Cards).")
-        self.simple_friend_layout_check.setEnabled(self.simple_cards_check.isChecked())
-        self.simple_cards_check.toggled.connect(self.simple_friend_layout_check.setEnabled)
-        form.addRow("    Same Layout as Friends:", self.simple_friend_layout_check)
+            "Library cards exactly like a friend's library: a plain card with the thumbnail, title and "
+            "the same info lines (Settings > Friends > Simple Friend Cards). No buttons.")
+        form.addRow("Same Layout as Friends:", self.simple_friend_layout_check)
 
         self.binary_units_check = CustomCheckBox()
         self.binary_units_check.setChecked(bool(getattr(a, "binary_units", True)))
@@ -1580,7 +1582,8 @@ class SettingsPage(QWidget):
         a.uploaded_videos_icon_size = self.uploaded_videos_icon_size_spin.value()
         a.startup_window_mode = self.startup_window_mode_combo.currentData()
         a.merge_library_tabs = self.merge_library_check.isChecked()
-        a.simple_cards = self.simple_cards_check.isChecked()
+        a.hide_card_filters = self.hide_card_filters_check.isChecked()
+        a.hide_card_actions = self.hide_card_actions_check.isChecked()
         a.simple_cards_friend_layout = self.simple_friend_layout_check.isChecked()
         a.binary_units = self.binary_units_check.isChecked()
         a.theme = self.theme_combo.currentData() or "classic"

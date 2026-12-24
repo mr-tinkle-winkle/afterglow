@@ -84,8 +84,8 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
 - **Friend card details**: `gui/friend_card_text.lines()` -- length · size · date, then the filters;
   `appearance.simple_friend_cards` (Settings > Friends, off) keeps the old one-line form.
   `FriendLibraryView` rebuilds on show if that setting changed.
-- **Simple Cards > Same Layout as Friends** (`appearance.simple_cards_friend_layout`, needs
-  `simple_cards`): `VideoCard._build_friend_layout` -- 8 px margins, 10 px thumbnail corners, bold
+- **Same Layout as Friends** (`appearance.simple_cards_friend_layout`; was under Simple Cards, now its
+  own option): `VideoCard._build_friend_layout` -- 8 px margins, 10 px thumbnail corners, bold
   title, the friend-card lines (padded so every card is the same height; titles elide instead of
   wrapping), plain rounded card from `_render_friend_background` (selection ring at the edge,
   unedited highlight as a thin ring round the thumbnail); no theme card frames.
@@ -99,6 +99,13 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   frame. `Renderer.decode_budget` is set to `PLAY_DECODE_BUDGET` (22 ms) only while the preview
   plays; stop() clears it and re-renders the exact frame. Export and scrubbing stay exact. Same clip:
   ~25-30 fps, < 75 ms worst (2-core sandbox). Test: `test_speed_playback`.
+- **Simple Cards split in two** (afterglow_45): `appearance.hide_card_filters` (forces
+  `card_info.show_filters` off) and `appearance.hide_card_actions` (forces `show_action_buttons` off),
+  separate checkboxes in Settings > Appearance; the old merged "length   filters" line is gone (cards
+  follow the normal Card Info choices). `simple_cards` is migrated in `_load_uncached` (on -> both on)
+  and always reset to False. "Same Layout as Friends" no longer depends on it; it drops the filters
+  line when Hide Filters is on. `VideoCard._simple` now just means "no button row" (even padding).
+  The Library's Card Info popover tooltips say when one of the two overrides a checkbox.
 - **Sped-up audio was the real playback killer**: `Renderer._mix_segment` resampled any part with
   speed != 1 via `np.interp(idx, np.arange(N), data[:, c])` over the WHOLE track per chunk (copies
   millions of samples): ~30 ms per 1024-sample (21 ms) chunk on a 90 s clip, so the audio-clocked
@@ -136,7 +143,7 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   glow/outline). The preview's overlay / favourite / filters buttons use the theme's button fill and
   line (they used `card_text_color` as fill, which is light-on-light in dark themes); the keyboard
   overlay glyph uses the theme's icon colour.
-- **Simple Cards even padding**: the info box has no side/bottom padding in simple mode, so the gap
+- **Even padding with no button row**: only when the info box is invisible (Newspaper), its side/bottom padding goes, so the gap
   above, beside and below the content is the card's own `ui_padding`.
 - **Colour Thumbnails** (`appearance.theme_color_thumbs`): `_thumb_treatment()` returns "" so themes
   with a thumbnail treatment (`Preset.thumb`, Newspaper's halftone) keep colour; the checkbox is enabled

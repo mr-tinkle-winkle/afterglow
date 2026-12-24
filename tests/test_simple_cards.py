@@ -1,6 +1,6 @@
 """
-Settings > Appearance "Simple Cards": Library cards like a friend's library --
-thumbnail, title, one "length   filters" line; no action buttons or filter icons.
+Settings > Appearance "Hide Filters" / "Hide Quick Action Buttons" (what used to
+be one "Simple Cards" option) and "Same Layout as Friends".
 
     DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/test_simple_cards.py
 """
@@ -46,19 +46,46 @@ def action_tips(card):
     return [b.toolTip() for b in card.findChildren(QAbstractButton) if b.toolTip().startswith(("Edit", "Copy", "Delete"))]
 
 
+def filter_bits(card):
+    return [t for t in texts(card) if "Clutch" in t] + [w for w in card.findChildren(QAbstractButton)
+                                                       if "Clutch" in (w.toolTip() or "")]
+
+
 normal = VideoCard(v)
 check(action_tips(normal), "normal cards: action buttons")
-check(config.load().appearance.simple_cards is False, "Simple Cards is off by default")
-s = config.load(); s.appearance.simple_cards = True; config.save(s)
-simple = VideoCard(v)
-check(not action_tips(simple), "Simple Cards: no action buttons")
-check(any("0:12" in t and "Clutch" in t for t in texts(simple)), "...one line with the length and filters")
-check(len(simple.findChildren(QAbstractButton)) < len(normal.findChildren(QAbstractButton)), "...fewer controls")
+check(any("Clutch" in t for t in texts(normal)), "normal cards: filters")
+a0 = config.load().appearance
+check(not a0.hide_card_filters and not a0.hide_card_actions, "both off by default")
+s = config.load(); s.appearance.hide_card_actions = True; config.save(s)
+c = VideoCard(v)
+check(not action_tips(c) and any("Clutch" in t for t in texts(c)), "Hide Quick Action Buttons: no buttons, filters stay")
+s = config.load(); s.appearance.hide_card_actions = False; s.appearance.hide_card_filters = True; config.save(s)
+c = VideoCard(v)
+check(action_tips(c) and not any("Clutch" in t for t in texts(c)), "Hide Filters: no filters, buttons stay")
+s = config.load(); s.appearance.hide_card_actions = True; config.save(s)
+both = VideoCard(v)
+check(not action_tips(both) and not any("Clutch" in t for t in texts(both)), "both: neither")
+check(len(both.findChildren(QAbstractButton)) < len(normal.findChildren(QAbstractButton)), "...fewer controls")
 from afterglow.gui.settings_page import SettingsPage
 sp = SettingsPage()
-check(sp.simple_cards_check.isChecked(), "Settings > Appearance > Simple Cards")
-sp.simple_cards_check.setChecked(False); sp._save()
-check(config.load().appearance.simple_cards is False, "...saves")
+check(sp.hide_card_filters_check.isChecked() and sp.hide_card_actions_check.isChecked(), "Settings > Appearance shows both")
+sp.hide_card_filters_check.setChecked(False); sp._save()
+check(config.load().appearance.hide_card_filters is False and config.load().appearance.hide_card_actions is True,
+      "...each saves on its own")
+sp.hide_card_actions_check.setChecked(False); sp._save()
+check(config.load().appearance.hide_card_actions is False, "...both off again")
+
+# the old "Simple Cards" setting turns into both
+txt = config.CONFIG_FILE.read_text()
+import re as _re
+txt = _re.sub(r"(?m)^simple_cards = .*$", "simple_cards = true", txt)
+txt = _re.sub(r"(?m)^hide_card_(filters|actions) = .*\n", "", txt)
+config.CONFIG_FILE.write_text(txt)
+am = config.load().appearance
+check(am.hide_card_filters and am.hide_card_actions and not am.simple_cards,
+      "an old config with Simple Cards on gets both options ticked")
+s = config.load(); s.appearance.hide_card_filters = s.appearance.hide_card_actions = False; config.save(s)
+check(not config.load().appearance.hide_card_filters, "...and saving keeps the new choice")
 check(sp.binary_units_check.isChecked() and config.load().appearance.binary_units is True,
       "Settings > Appearance > Ibibytes, on by default")
 sp.binary_units_check.setChecked(False); sp._save()
@@ -68,9 +95,7 @@ check(config.load().appearance.binary_units is False and units.format_size(2_500
 
 # ---------------------------------------------------------------- Same Layout as Friends
 check(config.load().appearance.simple_cards_friend_layout is False, "Same Layout as Friends: off by default")
-check(not sp.simple_friend_layout_check.isEnabled(), "...greyed out without Simple Cards")
-sp.simple_cards_check.setChecked(True)
-check(sp.simple_friend_layout_check.isEnabled(), "...enabled with it")
+check(sp.simple_friend_layout_check.isEnabled(), "...its own option now")
 sp.simple_friend_layout_check.setChecked(True); sp._save()
 check(config.load().appearance.simple_cards_friend_layout is True, "...saves")
 from afterglow.gui import video_card as vc_mod

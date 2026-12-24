@@ -366,7 +366,10 @@ class AppearanceSettings:
     # Library cards like a friend's library: thumbnail, title, one line of
     # length + filter names; no action buttons or filter icons (the right-click
     # menu still has everything). Overrides the Library's Info / filter-icon options.
-    simple_cards: bool = False
+    simple_cards: bool = False    # (old; split into the two below -- migrated in _load_uncached)
+    # Library cards: no filter icons / names; no quick-action buttons (right-click has everything)
+    hide_card_filters: bool = False
+    hide_card_actions: bool = False
     # ...and with it, the exact card a friend's library uses (gui/friends_page.py
     # FriendClipCard): plain card, thumbnail, title, the friend-card info lines
     simple_cards_friend_layout: bool = False
@@ -528,6 +531,11 @@ def _load_uncached() -> AppSettings:
         # (the default was already False, matching "normal"), so a
         # missing or false value needs no conversion.
         appearance_raw["startup_window_mode"] = "fullscreen"
+    if appearance_raw.get("simple_cards") and "hide_card_filters" not in appearance_raw:
+        # "Simple Cards" became two options: hide the filters, hide the quick-action buttons
+        appearance_raw["hide_card_filters"] = True
+        appearance_raw["hide_card_actions"] = True
+    appearance_raw["simple_cards"] = False
     if "unedited_selected_border_width" not in appearance_raw and "unedited_highlight_width" in appearance_raw:
         # Pre-selection config format -- same field, old name.
         appearance_raw["unedited_selected_border_width"] = appearance_raw.pop("unedited_highlight_width")

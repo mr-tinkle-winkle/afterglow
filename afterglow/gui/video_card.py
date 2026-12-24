@@ -453,8 +453,7 @@ class VideoCard(QWidget):
         self._theme = Theme(self._appearance)
 
         # Simple Cards + "Same Layout as Friends": a friend's-library card exactly
-        self._friend_layout = bool(getattr(self._appearance, "simple_cards", False)) and \
-            bool(getattr(self._appearance, "simple_cards_friend_layout", False))
+        self._friend_layout = bool(getattr(self._appearance, "simple_cards_friend_layout", False))
         if self._friend_layout:
             self._build_friend_layout(video)
             self._finish_init(video, font_scale)
@@ -476,16 +475,14 @@ class VideoCard(QWidget):
 
         display_settings = settings.filter_display
         info_settings = settings.card_info
-        # Settings > Appearance "Simple Cards": the friends-library look -- one
-        # "length   filters" line under the title, no action buttons, no filter icons.
-        self._simple = bool(getattr(self._appearance, "simple_cards", False))
-        if self._simple:
-            import dataclasses
-            info_settings = dataclasses.replace(info_settings, show_filters=True, show_length=False,
-                                                show_file_size=False, show_creation_date=False,
-                                                show_action_buttons=False)
-            display_settings = dataclasses.replace(display_settings, show_filter_icons=False,
-                                                   show_filter_names=True)
+        # Settings > Appearance "Hide Filters" / "Hide Quick Action Buttons"
+        import dataclasses
+        if getattr(self._appearance, "hide_card_filters", False):
+            info_settings = dataclasses.replace(info_settings, show_filters=False)
+        if getattr(self._appearance, "hide_card_actions", False):
+            info_settings = dataclasses.replace(info_settings, show_action_buttons=False)
+        # no button row at the bottom: even padding all round (see the info box below)
+        self._simple = not info_settings.show_action_buttons
         icons = library.tag_icons()
         self._tag_outline_colors = library.tag_outline_colors()
         self._icon_styles = IconStyles.load(settings)
@@ -552,10 +549,11 @@ class VideoCard(QWidget):
         # ---- info box: title, info/date lines, below-location icons, tag names ----
         self.info_box = _InfoBox(self._appearance)
         info_layout = self.info_box.content_layout
-        if self._simple:
-            # Simple Cards: the same gap all round -- the card's own margin under the
-            # last line, as above the thumbnail and beside it (no info-box padding
-            # added on top, and the info box's own sides match the thumbnail's)
+        if self._simple and theme_fx.info_fill(QColor(0, 0, 0)).alpha() == 0:
+            # No button row and an invisible info box (Newspaper's sketch cards...):
+            # the same gap all round -- the card's own margin under the last line,
+            # as above the thumbnail and beside it. A visible info box keeps its own
+            # padding: the gaps around the box are already even.
             info_layout.setContentsMargins(0, pad, 0, 0)
 
         self.title_label = OutlinedLabel()
@@ -672,11 +670,7 @@ class VideoCard(QWidget):
                 info_layout.addWidget(self._build_icon_row(matching, vertical=False))
 
             if display_settings.show_filter_names:
-                if self._simple:
-                    bits = [b for b in (_format_duration(video.duration_sec), ", ".join(video.tags)) if b]
-                    tag_text = "   ".join(bits) or " "
-                else:
-                    tag_text = ", ".join(video.tags) if video.tags else " "
+                tag_text = ", ".join(video.tags) if video.tags else " "
                 tag_label = OutlinedLabel(tag_text)
                 tag_label.setWordWrap(False)  # same single-line-always reasoning as the title
                 tag_label.setStyleSheet("font-size: 10px;")
@@ -776,7 +770,8 @@ class VideoCard(QWidget):
             size = os.stat(video.path).st_size if video.path else 0
         except OSError:
             size = 0
-        texts = friend_card_text.lines(video.duration_sec, size, video.created_at, video.tags)
+        tags = [] if getattr(self._appearance, "hide_card_filters", False) else video.tags
+        texts = friend_card_text.lines(video.duration_sec, size, video.created_at, tags)
         want = 1 if friend_card_text.simple() else 2          # every card the same height in the grid
         texts += [" "] * (want - len(texts))
         for text in texts:

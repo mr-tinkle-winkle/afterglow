@@ -94,10 +94,9 @@ of the themes you tick under **Themes…** (all of them by default), never the s
 **Ibibytes** (Settings > General > Appearance, on by default) shows file sizes in KiB / MiB / GiB
 (1024s); turn it off for KB / MB / GB (1000s).
 
-**Simple Cards** (Settings > General > Appearance) makes Library cards look like a friend's library:
-the thumbnail, the title and one line with the length and filters, without the action buttons or
-filter icons (right-click a card for everything). With **Same Layout as Friends** ticked under it,
-Library cards are the exact card a friend's library uses.
+**Hide Filters** and **Hide Quick Action Buttons** (Settings > General > Appearance) take the filter
+icons / names or the Edit / Copy / Filters / Delete buttons off Library cards (right-click a card for
+everything). **Same Layout as Friends** makes Library cards the exact card a friend's library uses.
 
 **Clip Folders**: right-click a clip > **Move to Folder** > a folder or **New Folder…** bundles clips
 into one folder card at the top of the Library; click it to open the folder, **◀ All Clips** to go
