@@ -120,6 +120,11 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   (QPlainTextEdit -> `_schedule_autosave` by hand), Clips per Profile, Add My Medal Mutuals, Refresh
   Medal Now. `FriendsSettings.medal_me/medal_friends/medal_max_clips`. The Friends sidebar button
   shows for Medal profiles alone (`MainWindow._has_friends`). Test: `test_medal` (fake medal.tv).
+- **Friend cards: filter icons** (afterglow_48; `FriendsSettings.show_filter_icons`, off): `FriendClipCard`
+  adds a row of the clip's filters' icons (from the friend's `filters[name]["icon_path"]`, 28 px,
+  cached in `_icon_cache`; tooltip = name; filters with no icon are skipped -- their names are already
+  in the info line). `FriendLibraryView._card_style()` (simple cards, icons) rebuilds on show when
+  either setting changed. Medal clips have no filter icons.
 - **Medal: Load as You Scroll** (afterglow_47; `FriendsSettings.medal_scroll`, default on): background
   refreshes fetch only the newest `PAGE` (24) with `sync_profile(..., merge=True)` (new page in front,
   scrolled-in clips kept, `complete` remembered); `medal.load_more()` fetches the next page at

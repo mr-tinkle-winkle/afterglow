@@ -154,6 +154,8 @@ class FriendsSettings:
     medal_friends: str = ""
     medal_max_clips: int = 100       # newest clips fetched per Medal profile (when not by scrolling)
     medal_scroll: bool = True        # Load as You Scroll: a page at a time, more as you scroll down
+    # friends' clip cards: their filters' icons in a row under the title (gui/friends_page.py)
+    show_filter_icons: bool = False
 
 
 @dataclass

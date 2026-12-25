@@ -215,7 +215,8 @@ their input overlay; click outside it or press Escape to close); right-click for
 their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
 Settings > Stats shows each friend's clips. You're at the top of the list too, showing your library
 the way your friends see it. A friend's clip cards show the length, size and date, then the filters;
-Settings > Friends > **Simple Friend Cards** keeps them to one short line.
+Settings > Friends > **Simple Friend Cards** keeps them to one short line, and **Show Filter Icons**
+(off by default) adds a row of the clip's filter icons, theirs, under the title.
 
 **Medal** (Settings > Friends > Medal; unofficial, public clips only): add your Medal profile link
 and your Medal friends' (one per line, or **Add My Medal Mutuals**) and they appear in Friends with

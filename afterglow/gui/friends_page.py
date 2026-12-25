@@ -224,6 +224,24 @@ class FriendClipCard(QWidget):
             _text_color(lab, True, dim=True)
             lay.addWidget(lab)
             self.meta_lines.append(lab)
+        # Settings > Friends > Show Filter Icons: the clip's filters' icons (their icons)
+        self.icon_labels = []
+        if getattr(config_module.load_readonly().friends, "show_filter_icons", False):
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(4)
+            for t in clip.tags:
+                pm = _filter_icon(friend.filters.get(t) or {}, 28)
+                if pm is None:
+                    continue
+                il = QLabel()
+                il.setPixmap(pm)
+                il.setToolTip(t)
+                row.addWidget(il)
+                self.icon_labels.append(il)
+            if self.icon_labels:
+                row.addStretch(1)
+                lay.addLayout(row)
         if getattr(clip, "login", False):
             lab = QLabel("Plays on Medal only (sign-in needed)")
             lab.setWordWrap(True)
@@ -343,14 +361,27 @@ class _FiltersMenu(QMenu):
             self.download_requested.emit(name)
 
 
-def _filter_icon(info: dict) -> "QPixmap | None":
+_icon_cache: dict = {}
+
+
+def _filter_icon(info: dict, size: int = 24) -> "QPixmap | None":
     p = info.get("icon_path") or ""
     if not p:
         return None
-    img = QImage(p)
-    if img.isNull():
+    try:
+        key = (p, size, Path(p).stat().st_mtime_ns)
+    except OSError:
         return None
-    return QPixmap.fromImage(img.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    pm = _icon_cache.get(key)
+    if pm is None:
+        img = QImage(p)
+        if img.isNull():
+            return None
+        pm = QPixmap.fromImage(img.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        if len(_icon_cache) > 400:
+            _icon_cache.clear()
+        _icon_cache[key] = pm
+    return pm
 
 
 # ---------------------------------------------------------------- one friend's library
@@ -451,7 +482,7 @@ class FriendLibraryView(QWidget):
             c.deleteLater()
         self._cards = []
         from . import friend_card_text
-        self._built_simple = friend_card_text.simple()
+        self._built_simple = self._card_style()
         order = (friend.clips if getattr(friend, "source", "") == "medal"      # Medal's own order (newest first)
                  else sorted(friend.clips, key=lambda c: c.created_at, reverse=True))
         for clip in order:
@@ -460,6 +491,12 @@ class FriendLibraryView(QWidget):
             self._cards.append(card)
         self._apply()
         QTimer.singleShot(0, self._maybe_load_more)      # (a short first page may not fill the view)
+
+    @staticmethod
+    def _card_style() -> tuple:
+        from . import friend_card_text
+        return (friend_card_text.simple(),
+                bool(getattr(config_module.load_readonly().friends, "show_filter_icons", False)))
 
     def _on_card_zoom(self, _z: float) -> None:
         if self.friend is not None:
@@ -497,8 +534,8 @@ class FriendLibraryView(QWidget):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         from . import friend_card_text
-        if self.friend is not None and getattr(self, "_built_simple", None) != friend_card_text.simple():
-            self.show_friend(self.friend)          # Settings > Friends > Simple Friend Cards changed
+        if self.friend is not None and getattr(self, "_built_simple", None) != self._card_style():
+            self.show_friend(self.friend)          # Settings > Friends: Simple Friend Cards / Show Filter Icons changed
         QTimer.singleShot(0, self._apply)          # the grid's real width is known now
 
     def hideEvent(self, e) -> None:

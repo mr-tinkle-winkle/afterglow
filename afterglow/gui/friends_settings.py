@@ -85,6 +85,12 @@ class FriendsSettingsPage(QWidget):
             "Off: the length, size and date, then the filters.")
         form.addRow("Simple Friend Cards:", self.simple_friend_cards_check)
 
+        self.friend_icons_check = CustomCheckBox()
+        self.friend_icons_check.setChecked(bool(getattr(f, "show_filter_icons", False)))
+        self.friend_icons_check.setToolTip("A friend's clip cards show their filters' icons in a row under "
+                                           "the title (filters without an icon are just named).")
+        form.addRow("Show Filter Icons:", self.friend_icons_check)
+
         self.backup_check = CustomCheckBox()
         self.backup_check.setChecked(f.backup)
         self.backup_check.setToolTip("Keep a backup of your settings, library and filter icons in the "
@@ -282,6 +288,7 @@ class FriendsSettingsPage(QWidget):
             _QT.singleShot(1500, lambda: medal_sync().refresh_stale(
                 force=(f.medal_max_clips, f.medal_scroll) != medal_before[2:]))
         settings.appearance.simple_friend_cards = self.simple_friend_cards_check.isChecked()
+        f.show_filter_icons = self.friend_icons_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()
         f.description = self.desc_edit.text().strip()

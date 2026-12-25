@@ -203,6 +203,22 @@ check(len(lv._visible_cards()) == 1, "their filters filter it")
 lv._active = {"Nope"}; lv._apply()
 check(len(lv._visible_cards()) == 0 and lv.empty.isVisible(), "...")
 lv._active = set(); lv._apply()
+# Settings > Friends > Show Filter Icons (off by default): their filters' icons on the cards
+check(config.load().friends.show_filter_icons is False and not lv._cards[0].icon_labels,
+      "friend cards: no filter icons by default")
+_s = config.load(); _s.friends.show_filter_icons = True; config.save(_s)
+lv.hide(); lv.show(); app.processEvents()
+ic = lv._cards[0].icon_labels
+if os.environ.get("FRIEND_SHOTS"):
+    lv._cards[0].grab().save("/tmp/friend_card_icons.png")
+check(len(ic) == 1 and ic[0].toolTip() == "Clutch" and not ic[0].pixmap().isNull(),
+      "...on: the clip's filter icons (with their names as tooltips)")
+from afterglow.gui.friends_settings import FriendsSettingsPage
+_fsp = FriendsSettingsPage(config.load())
+check(_fsp.friend_icons_check.isChecked(), "...shown in Settings > Friends")
+_fsp.friend_icons_check.setChecked(False); _s = config.load(); _fsp.save_into(_s); config.save(_s)
+lv.hide(); lv.show(); app.processEvents()
+check(not lv._cards[0].icon_labels, "...off again")
 # the player: a panel over the window; a click outside it (or Escape) closes it
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt as _Qt, QPoint as _QP
