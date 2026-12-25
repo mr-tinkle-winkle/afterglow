@@ -94,8 +94,10 @@ def ask_name(parent, title: str, text: str, default: str = "", ok_label: str = "
 class SaveDialog(_Dialog):
     QUALITIES = [("High (larger file)", 18), ("Medium", 23), ("Small file", 28)]
 
-    def __init__(self, project: Project, target_text: str, parent=None, library_clip: bool = False):
+    def __init__(self, project: Project, target_text: str, parent=None, library_clip: bool = False,
+                 uploadable: "bool | None" = None):
         super().__init__("Export", parent)
+        uploadable = library_clip if uploadable is None else uploadable
         self.replace_radio = self.separate_radio = None
         self.upload_after = False          # "Export & Upload": the quick YouTube dialog follows the render
         if library_clip:
@@ -147,7 +149,7 @@ class SaveDialog(_Dialog):
         ok = CustomButton("Export")
         ok.clicked.connect(self.accept)
         buttons = [cancel, ok]
-        if library_clip:
+        if uploadable:
             # render, then upload the export (the replaced clip, or the new separate one)
             up = CustomButton("Export & Upload")
             up.setToolTip("Export, then open the YouTube upload dialog for the exported clip")
@@ -293,6 +295,10 @@ class AdvancedEditorPage(QWidget):
 
         # ---- panels
         self.browser = BrowserPanel(self.ctl)
+        self.browser.project_open_requested.connect(self.open_project)
+        self.browser.project_leave_requested.connect(self.leave_project)
+        self.browser.project_new_requested.connect(self.new_project)
+        self._before_project = None          # what to go back to when leaving a project
         self.preview = PreviewPanel(self.ctl)
         self.properties = PropertiesPanel(self.ctl)
         top = QSplitter(Qt.Horizontal)
@@ -394,6 +400,8 @@ class AdvancedEditorPage(QWidget):
         except Exception as e:
             show_message(self, "Can't Open Clip", str(e))
             return
+        if self.ctl.mode == "project":
+            self._before_project = None      # opening a clip leaves the project
         self.current_video_id = video_id
         self._video_path = str(video.path)
         self._video_mtime = self._file_mtime(self._video_path)
@@ -403,6 +411,67 @@ class AdvancedEditorPage(QWidget):
         self.timeline.view.request_fit()
         self.preview.warm_up_audio()
         self._flash(f"Opened {video.title}")
+
+    # ================================================================ editor projects (nle/projects.py)
+    def new_project(self) -> None:
+        from ...nle import projects
+        pid = projects.create()
+        self.browser.refresh_projects()
+        self.open_project(pid)
+        self._flash("New project -- add clips from Media; Export makes it a Library clip")
+
+    def open_project(self, pid: str) -> None:
+        """Enter a project. Leaving goes back to whatever was open before."""
+        from ...nle import projects
+        if self.ctl.mode == "project" and self.ctl.editor_project_id == pid:
+            return
+        self.preview.stop()
+        self.ctl.flush_edits()
+        if self.ctl.mode != "project":
+            if self.ctl.mode == "library" and self.current_video_id is not None:
+                self._before_project = ("library", self.current_video_id)
+            elif self.ctl.mode == "import" and self.ctl.import_source:
+                self._before_project = ("import", self.ctl.import_source)
+            else:
+                self._before_project = None
+        try:
+            project = projects.load(pid)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Can't Open Project", str(e))
+            return
+        self.close_filters_panel()
+        self.current_video_id = None
+        self._video_path = None
+        self.ctl.set_project(project, "project", editor_project_id=pid)
+        name = projects.meta(pid).get("name", "")
+        self.name_edit.setText(name)
+        self.name_edit.setEnabled(True)
+        self.timeline.view.request_fit()
+        self.preview.warm_up_audio()
+        self.browser.refresh_projects()
+        self._flash(f"In project {name}")
+
+    def leave_project(self) -> None:
+        if self.ctl.mode != "project":
+            return
+        from ...nle import projects
+        self.preview.stop()
+        self.ctl.flush_edits()
+        self.ctl.autosave_now()
+        if self.ctl.editor_project_id:
+            projects.touch(self.ctl.editor_project_id)
+        before, self._before_project = self._before_project, None
+        if before and before[0] == "library":
+            try:
+                library.get_video(before[1])
+                self.load_video(before[1])
+            except Exception:  # noqa: BLE001 -- that clip is gone
+                self.ctl.clear()
+        elif before and before[0] == "import" and Path(before[1]).exists():
+            self.open_import(before[1])
+        else:
+            self.ctl.clear()
+        self.browser.refresh_projects()
 
     def set_neighbor_provider(self, provider) -> None:
         # Prev/Next moved to the previewer; kept so MainWindow's wiring stays valid.
@@ -455,6 +524,14 @@ class AdvancedEditorPage(QWidget):
                 self.ctl.autosave_now()
                 video = library.rename_video(self.current_video_id, title=name, user_edit=True)
                 self._sync_video_path(old, str(video.path))
+        elif self.ctl.mode == "project" and self.ctl.editor_project_id:
+            from ...nle import projects
+            if not name:
+                self.name_edit.setText(projects.meta(self.ctl.editor_project_id).get("name", ""))
+                return
+            projects.rename(self.ctl.editor_project_id, name)
+            self.browser.refresh_projects()
+            self.browser._sync_project_bar()
         elif self.ctl.mode == "import":
             p = self.ctl.project
             if not name:
@@ -521,6 +598,10 @@ class AdvancedEditorPage(QWidget):
         playhead = self.ctl.playhead
 
         def fresh():
+            if mode == "project":
+                from ...nle.model import default_project
+                p0 = self.ctl.project
+                return default_project(p0.width, p0.height, p0.fps)
             if mode == "library" and self.current_video_id is not None:
                 video = library.get_video(self.current_video_id)
                 return nle_save.new_project_for_file(str(video.path), library_video_id=video.id,
@@ -597,12 +678,19 @@ class AdvancedEditorPage(QWidget):
             show_message(self, "Nothing to Export", "The timeline is empty.")
             return
         self.preview.stop()
-        if self.ctl.mode == "library":
+        if self.ctl.mode == "project":
+            from ...nle import projects
+            m = projects.meta(self.ctl.editor_project_id)
+            target = (f"Renders the project into its Library clip “{m.get('name', '')}”"
+                      + (" (replacing the last export; Undo Edits restores it)." if m.get("exported_video_id")
+                         else " (a new clip).") + " The project stays here to keep editing.")
+        elif self.ctl.mode == "library":
             target = ("Renders the timeline over this clip. The original is kept in Edit Backups, so "
                       "Undo Edits (Library/previewer) restores it. The edit stays editable here.")
         else:
             target = f"Writes {os.path.basename(p.output_path)} next to the original (which is not changed)."
-        dlg = SaveDialog(p, target, self, library_clip=self.ctl.mode == "library")
+        dlg = SaveDialog(p, target, self, library_clip=self.ctl.mode == "library",
+                         uploadable=self.ctl.mode in ("library", "project"))
         if dlg.exec() != QDialog.Accepted:
             return
         opts = dlg.options()
@@ -627,10 +715,17 @@ class AdvancedEditorPage(QWidget):
         bridge.failed.connect(failed)
         mode = self.ctl.mode
         source = self.ctl.import_source
+        pid = self.ctl.editor_project_id
+        if mode == "project":
+            self.ctl.snapshot_project_sources()
+            work = Project.from_dict(copy.deepcopy(p.to_dict()))
 
         def run():
             try:
-                if mode == "library" and separately:
+                if mode == "project":
+                    from ...nle import projects
+                    out = projects.export_project(pid, work, progress=bridge.progress.emit, cancel=cancel, **opts)
+                elif mode == "library" and separately:
                     out = nle_save.save_library_separately(work, progress=bridge.progress.emit, cancel=cancel, **opts)
                 elif mode == "library":
                     out = nle_save.save_library_clip(work, progress=bridge.progress.emit, cancel=cancel, **opts)
@@ -663,13 +758,20 @@ class AdvancedEditorPage(QWidget):
         self.ctl.mark_rendered()
         if mode == "library" and self._video_path:
             self._video_mtime = self._file_mtime(self._video_path)
-        if mode == "library" and separately:
+        if mode == "project":
+            self._flash(f"Exported -- “{getattr(result.get('ok'), 'title', '')}” is in your Library")
+            self.browser.refresh_projects()
+            try:
+                self.window().library_page.refresh()
+            except Exception:  # noqa: BLE001
+                pass
+        elif mode == "library" and separately:
             self._flash(f"Exported as a new clip: {getattr(result.get('ok'), 'title', '')}")
         elif mode == "library":
             self._flash("Exported -- the clip now has your edit (Undo Edits restores the original)")
         else:
             self._flash(f"Exported {os.path.basename(str(result.get('ok')))}")
-        if upload_after and mode == "library":
+        if upload_after and mode in ("library", "project"):
             exported = result.get("ok")
             vid = getattr(exported, "id", None) or self.current_video_id
             if vid is not None:

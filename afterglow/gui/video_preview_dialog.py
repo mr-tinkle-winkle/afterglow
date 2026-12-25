@@ -589,6 +589,16 @@ class VideoPreviewContent(QWidget):
         self.trim_timeline.seek_requested.connect(self._on_trim_seek_requested)
         self.trim_timeline.drag_started.connect(self._on_trim_drag_started)
         self.trim_timeline.drag_finished.connect(self._on_trim_drag_finished)
+        self.trim_timeline.sections_changed.connect(self._on_sections_changed)
+        self.trim_timeline.setToolTip("Left: seek.  Right-drag: move the nearest cut edge.\n"
+                                      "Middle-drag: cut / restore everything under the drag.\n"
+                                      "Middle-click: flip one section (it melds with its neighbours).\n"
+                                      "Ctrl+Z / Ctrl+Y: undo / redo")
+        from PySide6.QtGui import QShortcut, QKeySequence
+        for seq, fn in (("Ctrl+Z", self._quick_undo), ("Ctrl+Y", self._quick_redo), ("Ctrl+Shift+Z", self._quick_redo)):
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.setContext(Qt.WidgetWithChildrenShortcut)
+            sc.activated.connect(fn)
         slider_style = (
             "QSlider::groove:horizontal { background: " + self._theme.card_background().name()
             + "; height: 6px; border-radius: 3px; }"
@@ -648,6 +658,12 @@ class VideoPreviewContent(QWidget):
             "keyframe instead of exactly where the handle is."
         )
         trim_row.addWidget(self.frame_perfect_checkbox)
+        self.skip_cuts_checkbox = CustomCheckBox("Skip Cuts")
+        self.skip_cuts_checkbox.setToolTip("While playing, jump over the cut sections (play what the saved clip "
+                                           "will be). Off: everything plays; the cuts only happen when saved.")
+        self.skip_cuts_checkbox.setChecked(bool(getattr(config_module.load_readonly(), "preview_skip_cuts", True)))
+        self.skip_cuts_checkbox.toggled.connect(self._on_skip_cuts_toggled)
+        trim_row.addWidget(self.skip_cuts_checkbox)
         # The clip's thumbnail: the frame on screen (left click) or any image
         # file (right click: the system's file chooser).
         self.thumb_frame_btn = CustomButton("Mark as Thumbnail Frame")
@@ -673,7 +689,7 @@ class VideoPreviewContent(QWidget):
         # Bottom-right entry point to the full track editor for this clip.
         self.advanced_edit_btn = CustomButton("Advanced Editor")
         self.advanced_edit_btn.setToolTip("Open this clip in the Advanced Editor (tracks, text, transitions...)")
-        self.advanced_edit_btn.clicked.connect(lambda: self.advanced_edit_requested.emit(self._video.id))
+        self.advanced_edit_btn.clicked.connect(self._open_in_advanced_editor)
         trim_row.addWidget(self.advanced_edit_btn)
         transport_outer.addWidget(trim_row_widget)
 
@@ -961,6 +977,21 @@ class VideoPreviewContent(QWidget):
         if self._awaiting_restart_seek or self._shut_down:
             return  # (or late position reports arriving after the player was shut down)
         self._current_pos = position
+        # Quick Trim, Skip Cuts: playing into a cut jumps to the next kept section
+        if (not self.video_widget.is_paused and self.skip_cuts_checkbox.isChecked()
+                and not self.trim_timeline.is_whole()):
+            from .. import quick_trim
+            keeps = self.trim_timeline.keeps()
+            if keeps and not quick_trim.is_kept(keeps, position) and position < keeps[-1][1] - _EOF_EPSILON_SEC:
+                nxt = next((a for a, _b in keeps if a > position - 1e-3), None)
+                if nxt is not None:
+                    self.video_widget.seek(nxt)
+                    self._current_pos = nxt
+                    self._awaiting_restart_seek = True
+                    QTimer.singleShot(120, self._clear_restart_seek_guard)
+                    self.trim_timeline.set_playhead(nxt)
+                    self._update_time_label()
+                    return
         # Clamp playback to the trimmed range: stop at the end handle.
         if (
             not self.video_widget.is_paused
@@ -1000,8 +1031,12 @@ class VideoPreviewContent(QWidget):
         self._update_trim_range_label(start, end)
         # Live-seek to whichever handle is being dragged, so the frame
         # under the handle is what's shown while dragging.
+        at = getattr(self.trim_timeline, "dragging_time", None)
         handle = self.trim_timeline.dragging_handle
-        if handle == "start":
+        if at is not None:                    # Quick Trim: whichever edge is moving
+            self.video_widget.seek(at)
+            self._current_pos = at
+        elif handle == "start":
             self.video_widget.seek(start)
             self._current_pos = start
         elif handle == "end":
@@ -1021,6 +1056,13 @@ class VideoPreviewContent(QWidget):
 
     def _update_trim_range_label(self, start: float, end: float) -> None:
         fmt = lambda t: _format_duration(t) or "0:00"
+        keeps = self.trim_timeline.keeps() if hasattr(self.trim_timeline, "keeps") else []
+        if len(keeps) > 1:
+            from .. import quick_trim
+            self.trim_range_label.setText(
+                f"Kept: {fmt(quick_trim.kept_total(keeps))} of {fmt(self._duration)}   "
+                f"({len(keeps)} sections, {len(keeps) - 1 + (keeps[0][0] > 0) + (keeps[-1][1] < self._duration - 1e-6)} cuts)")
+            return
         self.trim_range_label.setText(
             f"Start: {fmt(start)}   End: {fmt(end)}   Selected: {fmt(max(0.0, end - start))}"
         )
@@ -1071,6 +1113,10 @@ class VideoPreviewContent(QWidget):
             return
         self.video_widget.pause()
         self.play_pause_btn.setChecked(False)
+        keeps = self.trim_timeline.keeps()
+        if len(keeps) > 1:
+            self._save_sections(keeps)
+            return
         try:
             library.apply_trim(self._video.id, start, end,
                                frame_perfect=self.frame_perfect_checkbox.isChecked())
@@ -1078,6 +1124,76 @@ class VideoPreviewContent(QWidget):
             show_message(self, "Trim Failed", str(e))
             return
         self._load_video(library.get_video(self._video.id))
+
+    def _save_sections(self, keeps) -> None:
+        """Quick Trim with several sections: rendered by the Advanced Editor's
+        export on a worker thread (quick_trim.save_sections)."""
+        import threading
+        from PySide6.QtCore import QObject, Signal as _Sig
+        from .. import quick_trim
+
+        class _R(QObject):
+            done = _Sig(str)
+            prog = _Sig(float)
+        relay = _R(self)
+        self._sections_relay = relay
+        video_id = self._video.id
+        frame_perfect = self.frame_perfect_checkbox.isChecked()
+        self.save_trim_btn.setEnabled(False)
+        self.save_trim_btn.setText("Saving…")
+        relay.prog.connect(lambda f: self.save_trim_btn.setText(f"Saving… {int(f * 100)}%"))
+
+        def work():
+            try:
+                quick_trim.save_sections(video_id, keeps, frame_perfect=frame_perfect,
+                                         progress=lambda f: relay.prog.emit(float(f)))
+                relay.done.emit("")
+            except Exception as e:  # noqa: BLE001
+                relay.done.emit(str(e) or e.__class__.__name__)
+
+        def finished(err: str) -> None:
+            try:
+                self.save_trim_btn.setEnabled(True)
+                self.save_trim_btn.setText("Save Trim")
+                if err:
+                    show_message(self, "Trim Failed", err)
+                    return
+                if self._video.id == video_id:
+                    self._load_video(library.get_video(video_id))
+            except RuntimeError:
+                pass
+        relay.done.connect(finished)
+        threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------ Quick Trim
+
+    def _on_sections_changed(self) -> None:
+        self._preview_start, self._preview_end = self.trim_timeline.start, self.trim_timeline.end
+        self._update_trim_range_label(self.trim_timeline.start, self.trim_timeline.end)
+
+    def _quick_undo(self) -> None:
+        self.trim_timeline.undo()
+
+    def _quick_redo(self) -> None:
+        self.trim_timeline.redo()
+
+    def _on_skip_cuts_toggled(self, on: bool) -> None:
+        try:
+            s = config_module.load()
+            s.preview_skip_cuts = bool(on)
+            config_module.save(s)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _open_in_advanced_editor(self) -> None:
+        """Unsaved Quick Trim sections go along: the Advanced Editor opens the
+        clip already cut that way (when it has no project of its own yet)."""
+        from .. import quick_trim
+        if not self.trim_timeline.is_whole():
+            quick_trim.PENDING[self._video.id] = self.trim_timeline.keeps()
+        else:
+            quick_trim.PENDING.pop(self._video.id, None)
+        self.advanced_edit_requested.emit(self._video.id)
 
     def _mark_thumbnail_frame(self) -> None:
         video = getattr(self, "_video", None)

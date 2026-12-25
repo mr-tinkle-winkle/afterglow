@@ -139,6 +139,27 @@ File and folder pickers (clips folder, sounds, filter icons, imports, exports) a
 file dialog, through the XDG desktop portal on Linux (set `AFTERGLOW_NATIVE_DIALOGS=0` to keep
 Qt's default platform theme instead).
 
+## Quick Trim (the previewer's trim bar)
+The bar is a row of sections, kept or cut (cut ones are hatched). **Middle-drag** across it flips
+everything under the drag: footage there is cut, cut parts are restored. **Middle-click** flips the
+one section under the cursor, and it melds with matching neighbours (on|off|on, middle-click the off:
+one long on). **Right-drag** moves the nearest section edge (the outer edges are the old start/end
+handles). **Ctrl+Z / Ctrl+Y** undo and redo. **Skip Cuts** (on by default) jumps over the cuts while
+playing; off, everything plays. **Save Trim** writes only the kept sections, frame-exact, with a
+few milliseconds of sound fade at each join so cuts don't click (Frame Perfect Accuracy = a full
+re-encode instead of the fast smart export); Undo Edits restores the original. The **Advanced
+Editor** button takes unsaved sections along: the clip opens there already cut that way.
+
+## Editor projects
+The Advanced Editor's **Projects** tab (left of Media) holds projects: timelines of their own, built
+from any clips, that live only in the editor. **New Project** makes an empty one and enters it; the
+first clip added sets its size and frame rate. A project keeps its own copy of every clip added
+(a reflink or hard link where the drive allows, so usually no extra space), so trimming, editing or
+deleting the clip in the Library never changes the project. **Leave Project** goes back to the clip
+you were editing. **Export** makes the project a clip in your Library, named after the project;
+exporting again updates that clip (the previous export is kept as its edit backup). Rename it in the
+editor's name box or with Rename…; Delete… removes the project and its copies, not the exported clip.
+
 ## Edit Backups
 Every edited clip keeps its original in Edit Backups so "Undo Edits" can bring it back. Settings >
 Advanced > **Clear Edit Backups** deletes them to free space (the edits stay); tick filters whose clips

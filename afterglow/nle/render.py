@@ -837,6 +837,11 @@ class Renderer:
         else:
             vol = seg.volume
         env = np.asarray(fade_envelope(seg, env_local) * vol, dtype=np.float64) * np.ones_like(local)
+        afi, afo = getattr(seg, "audio_fade_in", 0.0), getattr(seg, "audio_fade_out", 0.0)
+        if afi > EPS:
+            env = env * np.clip(env_local / afi, 0.0, 1.0)
+        if afo > EPS:
+            env = env * np.clip((seg.duration - env_local) / afo, 0.0, 1.0)
         if gain_extra is not None:
             env = env * gain_extra
         for part in seg.parts:

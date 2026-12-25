@@ -1,6 +1,7 @@
 """
-The Advanced Editor's browser panel (top left): Media / Text / Audio /
-Transitions / Effects. Items can be double-clicked (added at the
+The Advanced Editor's browser panel (top left): Projects / Media / Text /
+Audio / Transitions / Effects. (Projects is drawn first but is page 6, so
+the others keep their indices.) Items can be double-clicked (added at the
 playhead / applied to the selection) or dragged onto the timeline.
 """
 from __future__ import annotations
@@ -9,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFormLayout, QHBoxLayout, QLabel, QListWidget,
@@ -104,6 +105,12 @@ class _DragList(QListWidget):
 
 
 class BrowserPanel(QWidget):
+    # the Projects tab (nle/projects.py): the page does the opening / leaving
+    project_open_requested = Signal(str)
+    project_leave_requested = Signal()
+    project_new_requested = Signal()
+    PROJECTS_PAGE = 6
+
     def __init__(self, controller: EditorController, parent=None):
         super().__init__(parent)
         self.ctl = controller
@@ -121,8 +128,13 @@ class BrowserPanel(QWidget):
         self._group.setExclusive(True)
         self.stack = QStackedWidget()
         names = ["Media", "Text", "Comic", "Audio", "Transitions", "Effects"]
+        pb = SegmentButton(None, "left", text="Projects")
+        pb.setMinimumHeight(30)
+        pb.setToolTip("Editor projects: timelines of their own, exported as a clip")
+        tabs.addWidget(pb, stretch=1)
+        self._group.addButton(pb, self.PROJECTS_PAGE)
         for i, name in enumerate(names):
-            pos = "left" if i == 0 else "right" if i == len(names) - 1 else "middle"
+            pos = "right" if i == len(names) - 1 else "middle"
             b = SegmentButton(None, pos, text=name)
             b.setMinimumHeight(30)
             tabs.addWidget(b, stretch=1)
@@ -137,16 +149,123 @@ class BrowserPanel(QWidget):
         self.stack.addWidget(self._audio_page())
         self.stack.addWidget(self._transitions_page())
         self.stack.addWidget(self._effects_page())
+        self.stack.addWidget(self._projects_page())
         self._group.button(0).setChecked(True)
         self._library_loaded = False
         controller.changed.connect(self._refresh_audio_list)
         controller.globals_changed.connect(self._refresh_audio_list)
         controller.globals_changed.connect(self._refresh_text_list)
+        controller.state_changed.connect(self._sync_project_bar)
+
+    # ---- Projects ----------------------------------------------------------
+    def _projects_page(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.project_bar = QWidget()
+        bar = QHBoxLayout(self.project_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.project_label = QLabel("")
+        self.project_label.setStyleSheet(self._label_qss + "QLabel { font-weight: bold; }")
+        self.leave_project_btn = CustomButton("Leave Project")
+        self.leave_project_btn.setToolTip("Back to the clip you were editing")
+        self.leave_project_btn.clicked.connect(self.project_leave_requested.emit)
+        bar.addWidget(self.project_label, stretch=1)
+        bar.addWidget(self.leave_project_btn)
+        lay.addWidget(self.project_bar)
+        row = QHBoxLayout()
+        new = CustomButton("New Project")
+        new.setToolTip("An empty project: add clips from Media")
+        new.clicked.connect(self.project_new_requested.emit)
+        self.rename_project_btn = CustomButton("Rename…")
+        self.rename_project_btn.clicked.connect(self._rename_project)
+        self.delete_project_btn = CustomButton("Delete…")
+        self.delete_project_btn.clicked.connect(self._delete_project)
+        row.addWidget(new)
+        row.addWidget(self.rename_project_btn)
+        row.addWidget(self.delete_project_btn)
+        lay.addLayout(row)
+        lay.addWidget(self._note("Projects live only in the editor: build a video from any clips, then Export "
+                                 "makes it a clip in your Library (exporting again updates that clip). "
+                                 "Double-click one to enter it."))
+        self.projects_list = QListWidget()
+        self.projects_list.setStyleSheet(self.media_list.styleSheet() if hasattr(self, "media_list") else "")
+        self.projects_list.itemDoubleClicked.connect(
+            lambda it: self.project_open_requested.emit(it.data(Qt.UserRole)))
+        self.projects_list.currentItemChanged.connect(lambda *_a: self._sync_project_buttons())
+        lay.addWidget(self.projects_list, stretch=1)
+        self.refresh_projects()
+        self._sync_project_bar()
+        return w
+
+    def refresh_projects(self) -> None:
+        import time as _time
+        from ...nle import projects
+        cur = self.ctl.editor_project_id if self.ctl.mode == "project" else None
+        keep = self.projects_list.currentItem().data(Qt.UserRole) if self.projects_list.currentItem() else cur
+        self.projects_list.clear()
+        for m in projects.list_projects():
+            when = _time.strftime("%b %d, %Y %H:%M", _time.localtime(m.get("updated", 0)))
+            label = m.get("name", m["id"]) + ("   ● open" if m["id"] == cur else "")
+            it = QListWidgetItem(f"{label}\n{when}" + ("   · exported" if m.get("exported_video_id") else ""))
+            it.setData(Qt.UserRole, m["id"])
+            self.projects_list.addItem(it)
+            if m["id"] == keep:
+                self.projects_list.setCurrentItem(it)
+        self._sync_project_buttons()
+
+    def _sync_project_buttons(self) -> None:
+        has = self.projects_list.currentItem() is not None
+        self.rename_project_btn.setEnabled(has)
+        self.delete_project_btn.setEnabled(has)
+
+    def _sync_project_bar(self) -> None:
+        if not hasattr(self, "project_bar"):
+            return
+        inside = self.ctl.mode == "project" and bool(self.ctl.editor_project_id)
+        self.project_bar.setVisible(inside)
+        if inside:
+            from ...nle import projects
+            self.project_label.setText("In project: " + projects.meta(self.ctl.editor_project_id).get("name", ""))
+
+    def _selected_project(self) -> "str | None":
+        it = self.projects_list.currentItem()
+        return it.data(Qt.UserRole) if it is not None else None
+
+    def _rename_project(self) -> None:
+        from ...nle import projects
+        from ..themed_dialogs import get_text
+        pid = self._selected_project()
+        if pid is None:
+            return
+        name, ok = get_text(self, "Rename Project", "Name:", projects.meta(pid).get("name", ""))
+        if ok and name.strip():
+            projects.rename(pid, name.strip())
+            self.refresh_projects()
+            self._sync_project_bar()
+            self.ctl.state_changed.emit()
+
+    def _delete_project(self) -> None:
+        from ...nle import projects
+        from ..custom_message_dialog import ask_confirm
+        pid = self._selected_project()
+        if pid is None:
+            return
+        if self.ctl.mode == "project" and self.ctl.editor_project_id == pid:
+            self.project_leave_requested.emit()
+        name = projects.meta(pid).get("name", "")
+        if not ask_confirm(self, "Delete Project?", f"Delete the project “{name}” and its copies of its clips? "
+                           "A clip it exported stays in your Library.", "Delete", danger=True):
+            return
+        projects.delete(pid)
+        self.refresh_projects()
 
     def _on_tab(self, i: int) -> None:
         self.stack.setCurrentIndex(i)
         if i == 0:
             self.load_library()
+        elif i == self.PROJECTS_PAGE:
+            self.refresh_projects()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

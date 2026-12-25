@@ -164,8 +164,10 @@ class EditorController(QObject):
         self.style_clipboard: dict = {}     # "colors" / "properties" -> ops.copy_colors/copy_properties payload
         self.snapping = True
         # "library" (library_video_id set) | "import" (import_source set)
+        # | "project" (editor_project_id set: an editor project, nle/projects.py)
         self.mode: "str | None" = None
         self.import_source: "str | None" = None
+        self.editor_project_id: "str | None" = None
         self._loaded_unsaved = False
         self._export_pending = False
         self._autosave = QTimer(self)
@@ -178,11 +180,13 @@ class EditorController(QObject):
         self.flush_hooks: list = []
 
     # ------------------------------------------------------------ loading
-    def set_project(self, project: Project, mode: str, import_source: "str | None" = None) -> None:
+    def set_project(self, project: Project, mode: str, import_source: "str | None" = None,
+                    editor_project_id: "str | None" = None) -> None:
         self.autosave_now()
         self.project = project
         self.mode = mode
         self.import_source = import_source
+        self.editor_project_id = editor_project_id if mode == "project" else None
         self.history = History(project, on_change=self._on_history_change)
         self._loaded_unsaved = bool(project.unsaved_changes)
         # older projects didn't track this: anything unsaved wasn't exported either
@@ -201,6 +205,7 @@ class EditorController(QObject):
         self.project = None
         self.history = None
         self.mode = None
+        self.editor_project_id = None
         self.selection = []
         self.changed.emit()
         self.selection_changed.emit()
@@ -221,13 +226,32 @@ class EditorController(QObject):
             return store.project_path_for_video(self.project.library_video_id)
         if self.mode == "import" and self.import_source:
             return store.project_path_for_import(self.import_source)
+        if self.mode == "project" and self.editor_project_id:
+            from ...nle import projects
+            return projects.project_file(self.editor_project_id)
         return None
+
+    def snapshot_project_sources(self) -> None:
+        """An editor project keeps its own copy of every file it uses (pasted
+        or dropped-in parts included): re-point any that aren't yet."""
+        if self.mode != "project" or not self.editor_project_id or self.project is None:
+            return
+        from ...nle import projects
+        try:
+            mapping = projects.snapshot_all(self.editor_project_id, self.project)
+        except OSError as e:
+            self.error.emit(f"Couldn't copy a file into the project: {e}")
+            return
+        mapping = {a: b for a, b in mapping.items() if a != b}
+        if mapping:
+            self.remap_sources(mapping)
 
     def autosave_now(self) -> None:
         self._autosave.stop()
         path = self.project_file()
         if path is None or self.history is None or self.history.in_gesture:
             return
+        self.snapshot_project_sources()
         if not self.unsaved:
             return
         self.project.unsaved_changes = True
@@ -327,12 +351,24 @@ class EditorController(QObject):
                         src = part.get("source")
                         if src in mapping:
                             part["source"] = mapping[src]
+                        for ov in part.get("overlays") or []:
+                            if ov.get("source") in mapping:
+                                ov["source"] = mapping[ov["source"]]
+                        txt = part.get("text") or {}
+                        if isinstance(txt, dict) and txt.get("image_path") in mapping:
+                            txt["image_path"] = mapping[txt["image_path"]]
             if d.get("output_path") in mapping:
                 d["output_path"] = mapping[d["output_path"]]
         for seg in self.project.all_segments():
             for part in seg.parts:
                 if part.source in mapping:
                     part.source = mapping[part.source]
+                for ov in getattr(part, "overlays", []) or []:
+                    if getattr(ov, "source", None) in mapping:
+                        ov.source = mapping[ov.source]
+                txt = getattr(part, "text", None)
+                if txt is not None and getattr(txt, "image_path", "") in mapping:
+                    txt.image_path = mapping[txt.image_path]
         if self.project.output_path in mapping:
             self.project.output_path = mapping[self.project.output_path]
         h = self.history
@@ -693,9 +729,42 @@ class EditorController(QObject):
             self.error.emit(f"Can't read {os.path.basename(path)}.")
             return None
         at = self.playhead if t is None else t
-        seg = self.perform("Add media", lambda p: ops.add_media(p, info, start=at, track_index=track_index))
+        if self.mode == "project" and self.editor_project_id:
+            seg = self._add_to_project(path, info, at, track_index)
+        else:
+            seg = self.perform("Add media", lambda p: ops.add_media(p, info, start=at, track_index=track_index))
         if seg is not None:
             self.set_selection([seg.id], anchor=seg.id)
+        return seg
+
+    def _add_to_project(self, path: str, info: dict, at: float, track_index):
+        """Editor project: the project's own copy of the file goes in (so the
+        Library clip can change freely), its input overlay comes along, and
+        the first clip with a picture sets the project's size and fps."""
+        from ...nle import projects
+        from ...nle.save import attach_overlay
+        pid = self.editor_project_id
+        try:
+            own = projects.snapshot(pid, path)
+        except OSError as e:
+            self.error.emit(f"Couldn't copy {os.path.basename(path)} into the project: {e}")
+            return None
+        info = dict(info, path=own)
+        size_it = bool(info.get("has_video") and info.get("width") and info.get("height")) \
+            and not any(pt.has_video for s in self.project.all_segments() for pt in s.parts if pt.source) \
+            and projects.mark_sized(pid)
+
+        def fn(p):
+            if size_it:
+                w, h = int(info["width"]), int(info["height"])
+                p.width, p.height = w - w % 2, h - h % 2
+                p.fps = float(info.get("fps") or p.fps)
+            seg = ops.add_media(p, info, start=at, track_index=track_index)
+            seg.name = os.path.basename(path)     # (not the copy's file name)
+            attach_overlay(p, seg, path)          # the overlay sidecar sits beside the original
+            return seg
+        seg = self.perform("Add media", fn)
+        self.snapshot_project_sources()           # (the overlay pieces)
         return seg
 
     def add_text(self, preset: str = "Plain text", t: "float | None" = None,

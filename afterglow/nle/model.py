@@ -301,6 +301,10 @@ class Segment:
     locked: bool = False
     fade_in: float = 0.0
     fade_out: float = 0.0
+    # Sound only (the picture doesn't fade): the quick editor's Quick Trim
+    # puts a few ms at each join so the cuts don't click (render._mix)
+    audio_fade_in: float = 0.0
+    audio_fade_out: float = 0.0
     transform: Transform = field(default_factory=Transform)
     # Zoom filter: ramps scale up over zoom_in seconds from the start,
     # holds, then back down over zoom_out seconds before the end.

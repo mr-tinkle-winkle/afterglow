@@ -454,6 +454,8 @@ class AppSettings:
     # clip (flipped by the previewer's overlay button, remembered across
     # clips and restarts).
     preview_input_overlay: bool = True
+    # Quick Trim: the previewer skips the cut sections while playing (its "Skip Cuts" toggle)
+    preview_skip_cuts: bool = True
     # Frame-rate cap for the input overlay's render (Settings > Input Overlay).
     # Puppetry draws every overlay frame itself, so the render time grows with
     # the frame count: a 120 fps clip at "match the clip" takes twice as long

@@ -202,7 +202,7 @@ def _file_id(path: str) -> list:
         return [path, None, None]
 
 
-AUDIO_ONLY_FIELDS = ("volume", "muted")
+AUDIO_ONLY_FIELDS = ("volume", "muted", "audio_fade_in", "audio_fade_out")
 
 
 def _seg_view(seg, t0: float, picture: bool = False) -> dict:
@@ -303,6 +303,7 @@ def source_audio(project: Project, n_frames: int, rate: Fraction) -> "smartcut.A
     dur = n_frames / float(rate)
     if (abs(seg.start) > EPS or abs(part.offset) > EPS or seg.transition_in is not None or "volume" in seg.keyframes
             or abs(seg.volume - 1.0) > 1e-9 or abs(part.gain - 1.0) > 1e-9 or seg.fade_in > EPS or seg.fade_out > EPS
+            or getattr(seg, "audio_fade_in", 0.0) > EPS or getattr(seg, "audio_fade_out", 0.0) > EPS
             or abs(part.speed - 1.0) > 1e-9 or part.kind != KIND_AV or seg.duration < dur - 1.5 / float(rate)):
         return None
     try:

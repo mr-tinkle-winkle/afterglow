@@ -27,9 +27,16 @@ from .render import export
 
 def open_for_library_video(video) -> Project:
     """The clip's saved project, or a new one containing just the clip."""
+    from .. import quick_trim
+    pending = quick_trim.PENDING.pop(video.id, None)
     project = store.load_project(store.project_path_for_video(video.id))
     if project is not None and not store.missing_sources(project):
         return project
+    if pending:              # the quick editor's unsaved Quick Trim sections
+        try:
+            return quick_trim.project_for_sections(video, pending)
+        except Exception:  # noqa: BLE001
+            pass
     return new_project_for_file(str(video.path), library_video_id=video.id, output_path=str(video.path))
 
 

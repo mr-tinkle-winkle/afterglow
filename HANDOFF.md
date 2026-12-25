@@ -18,7 +18,7 @@ unverified on real hardware) -- see "Clip indicator ("the clapper") -- BUILT".
 then `DISPLAY=:99 QT_QPA_PLATFORM=xcb python3 tests/<suite>.py` (the
 previewer suites need GL for mpv); the `tests/test_nle_*.py` engine
 suites run with `QT_QPA_PLATFORM=offscreen`. Every suite prints PASS/FAIL
-lines and exits non-zero on failure. All 78 suites pass (`test_medal` newest, then `test_speed_playback`, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
+lines and exits non-zero on failure. All 80 suites pass (`test_quick_trim` and `test_editor_projects` newest, then `test_medal`, then `test_speed_playback`, `test_text_units` and `test_deep_appearance` newest, then `test_random_theme`, `test_clip_folders`, then `test_scope_theme`, then `test_card_zoom`, then `test_simple_cards`, `test_clear_backups`, `test_page_loading` newest, then `test_friends`, `test_thumbnail_frame`, `test_sidebar_layout`, `test_merge_library`, `test_storage_edited`, `test_new_themes` newest, then `test_open_location`, `test_indicator_style_off`, then `test_edit_clears_unedited`, then `test_filter_icon_crop`, `test_filters_menu_search` newest, then `test_storage_filters`, `test_storage_capture`, then `test_preview_opens_immediately`, `test_desktop_palette`, `test_filters_panel_shared` newest, then `test_ui_responsiveness`, `test_library_incremental`, `test_bug_sweep`, `test_nle_fast_paths`, `test_setup_guide`, `test_stats_page`, `test_startup_perf` newest, then `test_themes`, `test_settings_autosave`, `test_smartcut_tail`) (the four `test_youtube_*`
 suites are new: `core` runs anywhere; `studio`, `queue` and `entry_points` need Xvfb + QtWebEngine,
 and `QTWEBENGINE_DISABLE_SANDBOX=1` when run as root -- they set it themselves; `entry_points` starts
 a real `afterglow-youtube` host process); earlier 36 (incl. the overlay suites listed
@@ -120,6 +120,40 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   (QPlainTextEdit -> `_schedule_autosave` by hand), Clips per Profile, Add My Medal Mutuals, Refresh
   Medal Now. `FriendsSettings.medal_me/medal_friends/medal_max_clips`. The Friends sidebar button
   shows for Medal profiles alone (`MainWindow._has_friends`). Test: `test_medal` (fake medal.tv).
+- **Quick Trim** (afterglow_49; `afterglow/quick_trim.py` + `gui/preview_trim_bar.py`): the previewer's
+  bar holds KEPT intervals (`keeps`, normalized: sorted, merged when a cut between is < `MIN_GAP`,
+  slivers dropped). `invert_range` (middle-drag; symmetric difference with [a, b]; refuses to leave
+  nothing), `invert_section` (middle-tap: the whole section under t, which melds via normalize),
+  `move_edge`/`nearest_edge` (right-drag; edges = every kept start/end; the outer ones replace the
+  old start/end handles), undo/redo stacks on the bar (previewer Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z,
+  `WidgetWithChildrenShortcut`). `start`/`end` stay the outer bounds for old callers; `set_range`
+  makes one section. `PreviewTrimBar.dragging_time` = the edge being dragged (the previewer
+  live-seeks there). Previewer: "Skip Cuts" (`AppSettings.preview_skip_cuts`, on) seeks to the next
+  kept start when playback enters a cut (`_on_position_changed`); the label shows kept total /
+  sections / cuts. Save Trim: one section -> `library.apply_trim` as before; several ->
+  `quick_trim.save_sections` on a worker thread: `project_for_sections` (one segment per kept
+  section, back to back, `Segment.audio_fade_in/out = JOIN_FADE` 6 ms at joins -- new SOUND-ONLY
+  fade fields, `render._mix`, `smart_export.AUDIO_ONLY_FIELDS`, and they disable the audio
+  stream-copy shortcut) -> `nle.save.save_library_clip(smart=not frame_perfect)` (backup, overlay
+  sidecar, record_advanced_edit; the project stays as the clip's Advanced Editor project). The
+  "Advanced Editor" button puts unsaved sections in `quick_trim.PENDING[video_id]`;
+  `nle.save.open_for_library_video` uses them when the clip has no saved project.
+- **Editor projects** (afterglow_49; `afterglow/nle/projects.py`): CONFIG_DIR/editor_projects/<id>/
+  {meta.json, project.json (+ the "saved" copy for Discard), media/}. Controller mode "project"
+  (`editor_project_id`; `project_file()` -> projects.project_file). `_add_to_project` (via add_file):
+  snapshot the file into media/ first (`projects.snapshot`: reflink, else hard link, else copy;
+  keyed on path+size+mtime), attach its overlay sidecar, name the segment after the original, and the
+  first clip with video sets width/height/fps (`meta.sized`). `snapshot_project_sources()` on every
+  autosave and before export re-points anything else (pasted parts, overlay pieces, text pictures)
+  -- `remap_sources` now also maps `overlays[].source` and `text.image_path`. Page: `new_project`,
+  `open_project` (remembers `_before_project`: the library clip / import), `leave_project` (goes
+  back), name box renames, Discard -> empty project at the same size, Export ->
+  `projects.export_project` (first: new clip in the clips folder titled after the project,
+  mark_as_edited, id in meta; later: backup the clip (clone) if it has none, `store.discard_for_video`,
+  render over it, `record_advanced_edit`; a deleted clip -> a new one). SaveDialog `uploadable=`
+  shows Export & Upload for projects. Browser: "Projects" tab drawn first but stack page 6
+  (`PROJECTS_PAGE`, so the other tabs keep their indices): list (double-click enters), New Project,
+  Rename…, Delete… (confirm; leaves it first if open), "In project: X" + Leave Project bar.
 - **Friend cards: filter icons** (afterglow_48; `FriendsSettings.show_filter_icons`, off): `FriendClipCard`
   adds a row of the clip's filters' icons (from the friend's `filters[name]["icon_path"]`, 28 px,
   cached in `_icon_cache`; tooltip = name; filters with no icon are skipped -- their names are already
