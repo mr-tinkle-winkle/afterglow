@@ -130,6 +130,13 @@ class FriendsSettingsPage(QWidget):
         self.medal_max_spin.setSingleStep(24)
         self.medal_max_spin.setValue(int(f.medal_max_clips or 100))
         self.medal_max_spin.setToolTip("How many of each profile's newest clips to fetch")
+        self.medal_scroll_check = CustomCheckBox()
+        self.medal_scroll_check.setChecked(bool(getattr(f, "medal_scroll", True)))
+        self.medal_scroll_check.setToolTip("Fetch a page of clips at a time, the next one as you scroll down "
+                                           "a Medal profile -- instead of a set number up front")
+        self.medal_scroll_check.toggled.connect(lambda on: self.medal_max_spin.setEnabled(not on))
+        self.medal_max_spin.setEnabled(not self.medal_scroll_check.isChecked())
+        mform.addRow("Load as You Scroll:", self.medal_scroll_check)
         mform.addRow("Clips per Profile:", self.medal_max_spin)
         mrow = QHBoxLayout()
         self.medal_mutuals_btn = CustomButton("Add My Medal Mutuals")
@@ -264,15 +271,16 @@ class FriendsSettingsPage(QWidget):
         f = settings.friends
         before = (f.folder, f.name, f.description, f.avatar, f.share_clips, f.backup, f.exclude_by_default)
         f.exclude_by_default = self.exclude_check.isChecked()
-        medal_before = (f.medal_me, f.medal_friends, f.medal_max_clips)
+        medal_before = (f.medal_me, f.medal_friends, f.medal_max_clips, f.medal_scroll)
         f.medal_me = self.medal_me_edit.text().strip()
         f.medal_friends = self.medal_friends_edit.toPlainText().strip()
         f.medal_max_clips = self.medal_max_spin.value()
-        if (f.medal_me, f.medal_friends, f.medal_max_clips) != medal_before:
+        f.medal_scroll = self.medal_scroll_check.isChecked()
+        if (f.medal_me, f.medal_friends, f.medal_max_clips, f.medal_scroll) != medal_before:
             from PySide6.QtCore import QTimer as _QT
             from .friends_page import medal_sync
             _QT.singleShot(1500, lambda: medal_sync().refresh_stale(
-                force=f.medal_max_clips != medal_before[2]))
+                force=(f.medal_max_clips, f.medal_scroll) != medal_before[2:]))
         settings.appearance.simple_friend_cards = self.simple_friend_cards_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()

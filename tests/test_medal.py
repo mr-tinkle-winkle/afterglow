@@ -169,6 +169,8 @@ except medal.MedalError:
 # ---------------------------------------------------------------- settings -> profiles
 s = config.load()
 check(s.friends.medal_me == "" and s.friends.medal_friends == "" and s.friends.medal_max_clips == 100, "defaults")
+check(s.friends.medal_scroll is True, "Load as You Scroll: on by default")
+s.friends.medal_scroll = False          # (the set-number mode first)
 s.friends.medal_me = "https://medal.tv/u/alice"
 s.friends.medal_friends = "bob\nhttps://medal.tv/u/alice\n\n@bob\n"
 config.save(s)
@@ -239,6 +241,44 @@ check(sp.medal_friends_edit.toPlainText().strip() == "bob", f"Add My Medal Mutua
 sp.medal_max_spin.setValue(48)
 s3 = config.load(); sp.save_into(s3); config.save(s3)
 check(config.load().friends.medal_friends == "bob" and config.load().friends.medal_max_clips == 48, "...and saves")
+
+# ---------------------------------------------------------------- Load as You Scroll
+check(not sp.medal_max_spin.isEnabled() or not sp.medal_scroll_check.isChecked(), "settings: spin greyed when scrolling")
+sp.medal_scroll_check.setChecked(True)
+check(not sp.medal_max_spin.isEnabled(), "...Clips per Profile greyed while Load as You Scroll is on")
+s4 = config.load(); sp.save_into(s4); config.save(s4)
+check(config.load().friends.medal_scroll is True, "...saves")
+shutil.rmtree(medal.CACHE_DIR)
+r1 = medal.sync_profile("alice", medal.PAGE, merge=True)
+check(len(r1["clips"]) == 24 and not r1["complete"], "scroll mode: the first page only")
+check(medal.load_more("alice") == 6 and len(medal.cached("alice")["clips"]) == 30, "load_more: the next page")
+check(medal.cached("alice")["complete"] and medal.load_more("alice") == 0, "...until there's no more")
+CLIPS["111"].insert(0, clip("111", 99))
+r2 = medal.sync_profile("alice", medal.PAGE, merge=True)
+ids = [c["id"] for c in r2["clips"]]
+check(len(ids) == 31 and ids[0] == "c111_99" and len(set(ids)) == 31,
+      "a refresh merges the newest page in front, keeping what was scrolled in")
+shutil.rmtree(medal.CACHE_DIR)
+medal.sync_profile("alice", medal.PAGE, merge=True)
+page._signature = None
+page.refresh()
+alice = next(r.friend for r in page.rows if r.friend.name == "Alice")
+check("loaded" in next(r for r in page.rows if r.friend is alice).count_label.text(), "rows: '... · N loaded'")
+page.open_friend(alice)
+lv.resize(1200, 800)
+pump(0.5)
+n0 = len(lv._cards)
+bar = lv.scroll.verticalScrollBar()
+bar.setValue(bar.maximum())
+end = time.time() + 10
+while time.time() < end and len(lv._cards) == n0:
+    pump(0.1)
+check(n0 == 24 and len(lv._cards) == 31, f"scrolling to the bottom loads the rest ({n0} -> {len(lv._cards)})")
+pos = bar.value()
+page._signature = None
+page.refresh()
+pump(0.3)
+check(len(lv._cards) == 31 and abs(bar.value() - pos) <= 2, "a refresh keeps the cards and the scroll position")
 
 # the Friends button shows with only Medal profiles
 from afterglow.gui.main_window import MainWindow

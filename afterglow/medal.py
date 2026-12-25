@@ -284,14 +284,25 @@ def _download(url: str, dst: Path) -> bool:
         return False
 
 
-def sync_profile(name_or_id: str, limit: int = 100) -> dict:
+def sync_profile(name_or_id: str, limit: int = 100, merge: bool = False) -> dict:
     """Fetch a profile + its newest public clips into the cache (thumbnails
     and avatar too). Returns the cached record. MedalError on failure (the
-    old cache stays)."""
+    old cache stays).
+
+    merge (Load as You Scroll): fetch only the newest `limit` and put them in
+    front of the clips already loaded by scrolling (same clip -> the new copy,
+    with its fresh video link), so scrolled-in pages aren't thrown away."""
     u = find_user(name_or_id)
     uid = str(u["userId"])
     clips = [_clip_record(c) for c in user_clips(uid, limit)]
+    complete = len(clips) < limit
     d = _cache_dir(uid)
+    if merge:
+        old = _read_rec(d)
+        if old is not None:
+            have = {c["id"] for c in clips}
+            clips = clips + [c for c in old.get("clips") or [] if c.get("id") not in have]
+            complete = bool(old.get("complete")) or complete
     (d / "thumbs").mkdir(parents=True, exist_ok=True)
     avatar = ""
     av_url = str(u.get("thumbnail") or "")
@@ -300,29 +311,74 @@ def sync_profile(name_or_id: str, limit: int = 100) -> dict:
         av = d / f"avatar{ext}"
         if av.exists() or _download(av_url, av):
             avatar = av.name
-    keep = set()
-    for c in clips:
-        if not c["id"]:
-            continue
-        t = d / "thumbs" / f"{c['id']}.jpg"
-        keep.add(t.name)
-        if not t.exists():
-            _download(c["thumb_url"], t)
-    for old in (d / "thumbs").glob("*.jpg"):
-        if old.name not in keep:
-            try:
-                old.unlink()
-            except OSError:
-                pass
+    _fetch_thumbs(d, clips, prune=True)
     rec = {"user": {"userId": uid, "userName": str(u.get("userName") or name_or_id),
                     "displayName": str(u.get("displayName") or u.get("userName") or name_or_id),
                     "slogan": str(u.get("slogan") or ""), "clipCount": int(u.get("submissions") or 0),
                     "avatar": avatar, "followers": int(u.get("followers") or 0)},
-           "clips": clips, "fetched": int(time.time()), "query": username_from(name_or_id)}
+           "clips": clips, "fetched": int(time.time()), "query": username_from(name_or_id),
+           "complete": complete}
+    _write_rec(d, rec)
+    return rec
+
+
+def _read_rec(d: Path) -> "dict | None":
+    try:
+        return json.loads((d / "profile.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_rec(d: Path, rec: dict) -> None:
+    rec = {k: v for k, v in rec.items() if not k.startswith("_")}
+    d.mkdir(parents=True, exist_ok=True)
     tmp = d / "profile.json.part"
     tmp.write_text(json.dumps(rec))
     os.replace(tmp, d / "profile.json")
-    return rec
+
+
+def _fetch_thumbs(d: Path, clips: list, prune: bool = False) -> None:
+    keep = set()
+    (d / "thumbs").mkdir(parents=True, exist_ok=True)
+    for c in clips:
+        if not c.get("id"):
+            continue
+        t = d / "thumbs" / f"{c['id']}.jpg"
+        keep.add(t.name)
+        if not t.exists():
+            _download(c.get("thumb_url", ""), t)
+    if prune:
+        for old in (d / "thumbs").glob("*.jpg"):
+            if old.name not in keep:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+
+
+def load_more(name_or_id: str, count: int = PAGE) -> int:
+    """Load as You Scroll: the next `count` clips of a cached profile (after
+    the ones already loaded) into its cache. Returns how many were new (0 =
+    nothing more, and the profile is marked complete)."""
+    rec = cached(name_or_id)
+    if rec is None:
+        rec = sync_profile(name_or_id, PAGE, merge=True)
+        return len(rec["clips"])
+    if rec.get("complete"):
+        return 0
+    d = Path(rec["_dir"])
+    uid = str(rec["user"]["userId"])
+    have = {c.get("id") for c in rec.get("clips") or []}
+    page = get("content", {"userId": uid, "privacy": 0, "limit": count, "offset": len(have),
+                           "sortDirection": "DESC"})
+    page = page if isinstance(page, list) else []
+    new = [r for r in (_clip_record(c) for c in page) if r["id"] and r["id"] not in have]
+    _fetch_thumbs(d, new)
+    rec["clips"] = list(rec.get("clips") or []) + new
+    if len(page) < count:
+        rec["complete"] = True
+    _write_rec(d, rec)
+    return len(new)
 
 
 def cached(name_or_id: str) -> "dict | None":
@@ -348,8 +404,9 @@ def is_stale(rec: "dict | None") -> bool:
     now = time.time()
     if now - rec.get("fetched", 0) > STALE_AFTER:
         return True
-    # a video link that's about to run out
-    exp = [c["expires"] for c in rec.get("clips") or [] if c.get("url") and c.get("expires")]
+    # a video link that's about to run out (the newest page: older scrolled-in
+    # pages get theirs again when played -- fresh_url)
+    exp = [c["expires"] for c in (rec.get("clips") or [])[:PAGE] if c.get("url") and c.get("expires")]
     return bool(exp) and min(exp) / 1000 - now < 10 * 60
 
 
@@ -400,8 +457,12 @@ def fresh_url(clip) -> str:
             rec = json.loads((d / "profile.json").read_text())
         except (OSError, ValueError):
             continue
-        if any(c.get("id") == clip.medal_id for c in rec.get("clips") or []):
-            rec = sync_profile(rec["user"]["userId"], max(len(rec.get("clips") or []), 1))
+        ids = [c.get("id") for c in rec.get("clips") or []]
+        if clip.medal_id in ids:
+            # fetch down to that clip again (pages of the newest, merged in)
+            upto = ids.index(clip.medal_id) + 1
+            limit = ((upto + PAGE - 1) // PAGE) * PAGE
+            rec = sync_profile(rec["user"]["userId"], limit, merge=True)
             for c in rec["clips"]:
                 if c["id"] == clip.medal_id:
                     return c["url"]

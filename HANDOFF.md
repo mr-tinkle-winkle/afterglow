@@ -120,6 +120,15 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   (QPlainTextEdit -> `_schedule_autosave` by hand), Clips per Profile, Add My Medal Mutuals, Refresh
   Medal Now. `FriendsSettings.medal_me/medal_friends/medal_max_clips`. The Friends sidebar button
   shows for Medal profiles alone (`MainWindow._has_friends`). Test: `test_medal` (fake medal.tv).
+- **Medal: Load as You Scroll** (afterglow_47; `FriendsSettings.medal_scroll`, default on): background
+  refreshes fetch only the newest `PAGE` (24) with `sync_profile(..., merge=True)` (new page in front,
+  scrolled-in clips kept, `complete` remembered); `medal.load_more()` fetches the next page at
+  offset = clips loaded. `FriendLibraryView._maybe_load_more` (scroll bar value/range changes, and
+  after show_friend when a short page doesn't fill the view) runs it on a worker thread and
+  `_append_clips` adds only the new cards. `FriendsPage.refresh` -> `update_medal` for an open Medal
+  profile: appends when the old clips are a prefix, else rebuilds keeping the scroll position.
+  `is_stale` looks at the newest page's link expiry only; `fresh_url` re-fetches down to the played
+  clip's page (merged). Off: `medal_max_clips` up front as before. Rows: "TOTAL Medal clips · N loaded".
 - **Simple Cards split in two** (afterglow_45): `appearance.hide_card_filters` (forces
   `card_info.show_filters` off) and `appearance.hide_card_actions` (forces `show_action_buttons` off),
   separate checkboxes in Settings > Appearance; the old merged "length   filters" line is gone (cards

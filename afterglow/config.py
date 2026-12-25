@@ -152,7 +152,8 @@ class FriendsSettings:
     # yours (a link or name) and your Medal friends' (one per line)
     medal_me: str = ""
     medal_friends: str = ""
-    medal_max_clips: int = 100       # newest clips fetched per Medal profile
+    medal_max_clips: int = 100       # newest clips fetched per Medal profile (when not by scrolling)
+    medal_scroll: bool = True        # Load as You Scroll: a page at a time, more as you scroll down
 
 
 @dataclass

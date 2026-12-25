@@ -154,7 +154,9 @@ class FriendRow(QAbstractButton):
         n = len(friend.clips)
         if medal:
             total = max(friend.medal_total, n)
-            count = f"{n} newest of {total} Medal clip{'s' if total != 1 else ''} (public)"
+            count = (f"{total} Medal clip{'s' if total != 1 else ''} (public)  ·  {n} loaded"
+                     if getattr(config_module.load_readonly().friends, "medal_scroll", True)
+                     else f"{n} newest of {total} Medal clip{'s' if total != 1 else ''} (public)")
             if friend.medal_error:
                 count += f"  ·  couldn't refresh: {friend.medal_error}"
             self.count_label = QLabel(count)
@@ -410,6 +412,10 @@ class FriendLibraryView(QWidget):
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.scroll.setWidget(self.grid_host)
         outer.addWidget(self.scroll, stretch=1)
+        # Medal, Load as You Scroll: the next page when the bottom comes into view
+        self._loading_more = False
+        self.scroll.verticalScrollBar().valueChanged.connect(lambda _v: self._maybe_load_more())
+        self.scroll.verticalScrollBar().rangeChanged.connect(lambda *_a: self._maybe_load_more())
         from . import card_zoom
         card_zoom.install(self.scroll)
         card_zoom.zoom().changed.connect(self._on_card_zoom)
@@ -428,8 +434,11 @@ class FriendLibraryView(QWidget):
         desc = friend.description
         if medal:
             n, total = len(friend.clips), max(friend.medal_total, len(friend.clips))
+            scrolling = getattr(config_module.load_readonly().friends, "medal_scroll", True)
             desc = (desc + "\n" if desc else "") + (
-                f"Newest {n} of {total} public Medal clips. Unofficial: shown through medal.tv's own web API"
+                (f"{total} public Medal clips (more load as you scroll). " if scrolling
+                 else f"Newest {n} of {total} public Medal clips. ")
+                + "Unofficial: shown through medal.tv's own web API"
                 + (f"  ·  couldn't refresh: {friend.medal_error}" if friend.medal_error else ""))
         self.desc_label.setText(desc)
         self.desc_label.setVisible(bool(desc))
@@ -443,11 +452,14 @@ class FriendLibraryView(QWidget):
         self._cards = []
         from . import friend_card_text
         self._built_simple = friend_card_text.simple()
-        for clip in sorted(friend.clips, key=lambda c: c.created_at, reverse=True):
+        order = (friend.clips if getattr(friend, "source", "") == "medal"      # Medal's own order (newest first)
+                 else sorted(friend.clips, key=lambda c: c.created_at, reverse=True))
+        for clip in order:
             card = FriendClipCard(friend, clip, self)
             card.play_requested.connect(self.play)
             self._cards.append(card)
         self._apply()
+        QTimer.singleShot(0, self._maybe_load_more)      # (a short first page may not fill the view)
 
     def _on_card_zoom(self, _z: float) -> None:
         if self.friend is not None:
@@ -554,6 +566,84 @@ class FriendLibraryView(QWidget):
             return
         self.status.setText(f"Downloaded “{name}” into your filters.")
         QTimer.singleShot(4000, lambda: self.status.setText(""))
+
+    def _scroll_loading(self) -> bool:
+        return (self.friend is not None and getattr(self.friend, "source", "") == "medal"
+                and bool(getattr(config_module.load_readonly().friends, "medal_scroll", True)))
+
+    def _maybe_load_more(self) -> None:
+        """Near the bottom of a Medal library (or it doesn't fill the view yet):
+        fetch the next page on a worker thread and add its cards."""
+        if self._loading_more or not self._scroll_loading() or not self.isVisible():
+            return
+        if self.search_edit.text().strip():
+            return                          # (searching what's loaded)
+        from .. import medal
+        rec = medal.cached(self.friend.medal_name or self.friend.id.split(":", 1)[-1])
+        if rec is None or rec.get("complete"):
+            return
+        bar = self.scroll.verticalScrollBar()
+        if bar.maximum() > 0 and bar.value() < bar.maximum() - self.scroll.viewport().height():
+            return
+        self._loading_more = True
+        self.status.setText("Loading more clips from Medal…")
+        friend = self.friend
+        relay = _Relay(self)
+        name = friend.medal_name or friend.id.split(":", 1)[-1]
+
+        def work():
+            try:
+                relay.done.emit(str(medal.load_more(name)))
+            except Exception as e:  # noqa: BLE001
+                relay.done.emit("err:" + str(e))
+
+        def finished(res: str) -> None:
+            self._loading_more = False
+            try:
+                if res.startswith("err:"):
+                    self.status.setText("Couldn't load more from Medal: " + res[4:])
+                    return
+                self.status.setText("")
+                if self.friend is not friend:
+                    return
+                fresh = medal.load_friend(name, is_me=friend.is_me, error=friend.medal_error)
+                if fresh is not None and int(res) > 0:
+                    self._append_clips(fresh)
+            except RuntimeError:
+                pass
+        relay.done.connect(finished)
+        threading.Thread(target=work, daemon=True).start()
+
+    def update_medal(self, fresh) -> None:
+        """The open Medal profile refreshed: more clips at the end are just
+        added; anything else rebuilds, keeping the scroll position."""
+        old_ids = [c.clip.medal_id for c in self._cards]
+        new_ids = [c.medal_id for c in fresh.clips]
+        if new_ids[:len(old_ids)] == old_ids:
+            # same clips (their links may be fresh): swap the clip objects, add the rest
+            by_id = {c.medal_id: c for c in fresh.clips}
+            for card in self._cards:
+                card.clip = by_id.get(card.clip.medal_id, card.clip)
+                card.friend = fresh
+            self._append_clips(fresh)
+            return
+        bar = self.scroll.verticalScrollBar()
+        pos = bar.value()
+        self.show_friend(fresh)
+        QTimer.singleShot(0, lambda: bar.setValue(min(pos, bar.maximum())))
+
+    def _append_clips(self, fresh) -> None:
+        """Cards for the clips of `fresh` (the same profile, more clips) that
+        aren't shown yet, at the end."""
+        have = {c.clip.medal_id for c in self._cards}
+        self.friend = fresh
+        for clip in fresh.clips:
+            if clip.medal_id in have:
+                continue
+            card = FriendClipCard(fresh, clip, self)
+            card.play_requested.connect(self.play)
+            self._cards.append(card)
+        self._apply()
 
     def _open_medal_profile(self) -> None:
         from PySide6.QtGui import QDesktopServices
@@ -868,6 +958,8 @@ class FriendsPage(QWidget):
             if again is None:
                 self.stack.setCurrentWidget(self.list_page)
                 self.library_view.friend = None
+            elif getattr(again, "source", "") == "medal":
+                self.library_view.update_medal(again)
             else:
                 self.library_view.show_friend(again)
 
@@ -933,14 +1025,17 @@ class MedalSync(QObject):
             return
         self._busy = True
         self.status.emit("Refreshing Medal profiles…")
-        limit = max(1, int(config_module.load_readonly().friends.medal_max_clips or 100))
+        fs = config_module.load_readonly().friends
+        scroll = bool(getattr(fs, "medal_scroll", True))
+        # Load as You Scroll: refresh only the newest page (merged with what was scrolled in)
+        limit = medal.PAGE if scroll else max(1, int(fs.medal_max_clips or 100))
 
         def run():
             ok = 0
             for name, _me in todo:
                 key = medal.username_from(name).lower()
                 try:
-                    medal.sync_profile(name, limit)
+                    medal.sync_profile(name, limit, merge=scroll)
                     self.errors.pop(key, None)
                     ok += 1
                 except Exception as e:  # noqa: BLE001

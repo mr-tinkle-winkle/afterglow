@@ -219,7 +219,9 @@ Settings > Friends > **Simple Friend Cards** keeps them to one short line.
 
 **Medal** (Settings > Friends > Medal; unofficial, public clips only): add your Medal profile link
 and your Medal friends' (one per line, or **Add My Medal Mutuals**) and they appear in Friends with
-a Medal badge -- each with their newest public clips (Clips per Profile, 100 by default). Clips play
+a Medal badge -- each with their public clips, newest first: with **Load as You Scroll** (on by
+default) a page of 24 at a time, the next as you scroll down; off, a set number up front (Clips per
+Profile, 100 by default). Clips play
 inside afterglow; right-click for Open on Medal, Copy Link and Save to My Library (downloads it,
 filters "Medal" and its game). Clips Medal only plays for signed-in viewers say so and open on
 medal.tv. Medal has no clips API anymore, so afterglow reads medal.tv's own web API as a logged-out
