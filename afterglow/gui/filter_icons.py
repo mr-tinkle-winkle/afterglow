@@ -21,6 +21,13 @@ colour's (value / 255) -- as if the icon were lit by that colour. 255, 255, 255
 leaves it as it is; 0, 0, 125 keeps only blue, at about half its brightness.
 Transparency is untouched.
 
+"Glow" (per filter, 0-100 %): the bright parts of the icon (after Color) are
+blurred and added back on top, so they glow in their own colours.
+"Backglow" (per filter: a colour and 0-100 %): the icon's silhouette, filled
+with that colour and blurred, drawn behind it -- a halo.
+Both are drawn inside the icon's square (a cropped shape's corners, a logo's
+transparent margin), and are part of the cache key.
+
 filter_icon() is the one entry point (Library cards, the Library's filter menu,
 the filters panel, the Settings rows); results are cached by file, its mtime,
 shape, size and background.
@@ -258,21 +265,124 @@ def _load(path: str, tint: str = "") -> QImage:
     return _tinted_cache[key]
 
 
+# ---------------------------------------------------------------- glow
+
+def _blur(a, radius: float):
+    """~Gaussian blur of a (h, w[, c]) float array: three box blurs per axis."""
+    import numpy as np
+    r = max(1, int(round(radius / 1.7)))
+    for axis in (0, 1):
+        for _ in range(3):
+            pad = [(0, 0)] * a.ndim
+            pad[axis] = (r + 1, r)
+            c = np.cumsum(np.pad(a, pad), axis=axis)
+            n = a.shape[axis]
+            a = (np.take(c, range(2 * r + 1, 2 * r + 1 + n), axis=axis)
+                 - np.take(c, range(0, n), axis=axis)) / (2 * r + 1)
+    return a
+
+
+def parse_glow(value) -> dict:
+    """The stored Glow settings ({"glow": %, "back": "#rrggbb", "back_amt": %})
+    from the database's JSON text (or a dict); missing/invalid -> off."""
+    import json
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else {}
+        except ValueError:
+            value = {}
+    value = value if isinstance(value, dict) else {}
+    try:
+        glow = max(0, min(100, int(value.get("glow") or 0)))
+        amt = max(0, min(100, int(value.get("back_amt", 100) if value.get("back_amt") is not None else 100)))
+    except (TypeError, ValueError):
+        glow, amt = 0, 100
+    back = value.get("back") or ""
+    back = QColor(back).name() if back and QColor(back).isValid() else ""
+    return {"glow": glow, "back": back, "back_amt": amt}
+
+
+def glow_key(g: dict) -> str:
+    g = parse_glow(g)
+    if not g["glow"] and not g["back"]:
+        return ""
+    return f"g{g['glow']}b{g['back']}{g['back_amt'] if g['back'] else ''}"
+
+
+def apply_glow(image: QImage, g: dict) -> QImage:
+    """`image` (the finished icon) with its Glow and Backglow (see the module
+    docstring). Returns `image` unchanged when both are off."""
+    g = parse_glow(g)
+    if image.isNull() or (not g["glow"] and not (g["back"] and g["back_amt"])):
+        return image
+    import numpy as np
+    img = image.convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+    w, h = img.width(), img.height()
+    bpl = img.bytesPerLine()
+    px = np.frombuffer(img.constBits(), dtype=np.uint8, count=bpl * h).reshape(h, bpl)[:, : w * 4]
+    base = px.reshape(h, w, 4).astype(np.float32) / 255.0        # premultiplied
+    size = max(w, h)
+    out = base.copy()
+    if g["glow"]:
+        a = base[..., 3]
+        rgb = base[..., :3] / np.maximum(a, 1e-6)[..., None]       # straight colour
+        # bright = a strong channel (so a vivid red after Color counts, not just white)
+        bright_v = 0.7 * rgb.max(axis=2) + 0.3 * (rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))
+        m = np.clip((bright_v - 0.5) / 0.4, 0.0, 1.0) ** 1.5 * a   # the bright parts
+        bright = np.concatenate([rgb * m[..., None], m[..., None]], axis=2)
+        k = g["glow"] / 100.0 * 1.4
+        glow = np.clip(_blur(bright, size * 0.08) * k + _blur(bright, size * 0.025) * k * 0.5, 0.0, 1.0)
+        # screen (brightens, never blows out), mostly around the bright parts:
+        # over the icon itself only lightly, so its colours aren't washed out
+        out = out + glow * (1.0 - out) * (1.0 - 0.7 * base[..., 3:4])
+    if g["back"] and g["back_amt"]:
+        c = QColor(g["back"])
+        col = np.array([c.redF(), c.greenF(), c.blueF()], dtype=np.float32)
+        halo = np.clip(_blur(base[..., 3], size * 0.11) * (g["back_amt"] / 100.0) * 1.8, 0.0, 1.0)
+        layer = np.concatenate([col * halo[..., None], halo[..., None]], axis=2)
+        out = out + layer * (1.0 - np.clip(out[..., 3:4], 0.0, 1.0))  # behind the icon
+    out[..., 3] = np.clip(out[..., 3], 0.0, 1.0)
+    out[..., :3] = np.minimum(np.clip(out[..., :3], 0.0, 1.0), out[..., 3:4])
+    data = np.ascontiguousarray((out * 255.0 + 0.5).astype(np.uint8))
+    return QImage(data.data, w, h, w * 4, QImage.Format_RGBA8888_Premultiplied).copy()
+
+
+_glow_cache: dict = {}
+
+
+def _glowed(pixmap: "QPixmap | None", g: dict, key: tuple) -> "QPixmap | None":
+    if pixmap is None or not glow_key(g):
+        return pixmap
+    k = key + (glow_key(g),)
+    hit = _glow_cache.get(k)
+    if hit is None:
+        if len(_glow_cache) > 400:
+            _glow_cache.clear()
+        hit = QPixmap.fromImage(apply_glow(pixmap.toImage(), g))
+        _glow_cache[k] = hit
+    return hit
+
+
 class IconStyles:
     """Snapshot of how filter icons are cropped: the global "Crop All Filter
     Icons" shape and each filter's own shape / background."""
 
-    def __init__(self, crop_all: str = "", per_tag: "dict | None" = None, tints: "dict | None" = None):
+    def __init__(self, crop_all: str = "", per_tag: "dict | None" = None, tints: "dict | None" = None,
+                 glows: "dict | None" = None):
         self.crop_all = crop_all if crop_all in SHAPES else ""
         self.per_tag = per_tag or {}
         self.tints = tints or {}
+        self.glows = glows or {}
 
     @classmethod
     def load(cls, settings=None) -> "IconStyles":
         from .. import config, library
         settings = settings or config.load_readonly()
         return cls(getattr(settings.filter_display, "crop_all_icons", ""), library.tag_icon_styles(),
-                   library.tag_icon_tints())
+                   library.tag_icon_tints(), library.tag_icon_glows())
+
+    def glow(self, tag: str) -> dict:
+        return parse_glow(self.glows.get(tag))
 
     def tint(self, tag: str) -> str:
         c = self.tints.get(tag) or ""
@@ -289,10 +399,11 @@ class IconStyles:
     def key(self, tag: str) -> str:
         """Changes whenever this filter's icon would look different (cache keys)."""
         shape, bg = self.per_tag.get(tag, ("", ""))
-        return f"{self.crop_all}|{shape}|{bg if self.crop_all else ''}|{self.tint(tag)}"
+        return f"{self.crop_all}|{shape}|{bg if self.crop_all else ''}|{self.tint(tag)}|{glow_key(self.glows.get(tag))}"
 
     def signature(self) -> tuple:
-        return (self.crop_all, tuple(sorted(self.per_tag.items())), tuple(sorted(self.tints.items())))
+        return (self.crop_all, tuple(sorted(self.per_tag.items())), tuple(sorted(self.tints.items())),
+                tuple(sorted((k, glow_key(v)) for k, v in self.glows.items())))
 
 
 def filter_icon(tag: str, path: "str | None", size: int, styles: "IconStyles | None" = None) -> "QPixmap | None":
@@ -301,6 +412,14 @@ def filter_icon(tag: str, path: "str | None", size: int, styles: "IconStyles | N
     if not path or not Path(path).exists():
         return None
     styles = styles or IconStyles.load()
+    g = styles.glow(tag)
+    if glow_key(g):
+        key = (path, _mtime(path), size, styles.key(tag))
+        return _glowed(_plain_icon(tag, path, size, styles), g, key)
+    return _plain_icon(tag, path, size, styles)
+
+
+def _plain_icon(tag: str, path: str, size: int, styles: "IconStyles") -> "QPixmap | None":
     shape, bg = styles.resolve(tag, path)
     tint = styles.tint(tag)
     if shape:

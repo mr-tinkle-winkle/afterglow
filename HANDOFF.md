@@ -499,6 +499,13 @@ used by Library cards, the Library's filter list, the filters panel and the Sett
   shape crop in `filter_icon`/`shaped_icon` (in `IconStyles.key`/`signature`); typed as "R, G, B" or hex
   (`parse_tint`/`tint_text`); shared with friends as `"color"` in the filters dict (friend cards and
   adopting a friend's filter use it). Test: tests/test_icon_color.py.
+- Per-filter **Glow / Backglow** (`tags.icon_glow` JSON {glow %, back "#rrggbb", back_amt %},
+  `library.set_tag_icon_glow` / `tag_icon_glows`, `filter_icons.parse_glow`): `apply_glow` runs on the
+  finished icon (after Color + crop; numpy, premultiplied, 3x box blur): Glow = bright-pass
+  (0.7*max channel + 0.3*luma, from 0.5) blurred at 8 % + 2.5 % of the size, screened mostly outside the
+  artwork (x(1-0.7a)); Backglow = alpha blurred at 11 %, filled with the colour, drawn behind. Cached
+  per icon key (`_glow_cache`, `glow_key` in `IconStyles.key`). Row button "Glow..." / "Glow: On" ->
+  `GlowDialog` (live preview). Shared with friends as `"glow"`. Test: tests/test_icon_glow.py.
 - Display > "Controls on the Left" (`FilterDisplaySettings.controls_left`, default True):
   `_TagIconRow.set_controls_left` gives the name a fixed column (longest name + 12 px, so controls line
   up; recomputed on reload/rename) and moves the stretch to a trailing spacer; off = old layout (name

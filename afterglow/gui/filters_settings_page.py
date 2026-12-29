@@ -41,7 +41,10 @@ from .custom_checkbox import CustomCheckBox
 from .themed_dialogs import get_color, get_open_file_name, get_text, get_existing_directory
 from .custom_message_dialog import ask_confirm
 from .themed_frame import ThemedFrame
-from .filter_icons import IconStyles, SHAPE_LABELS, default_background, filter_icon, parse_tint, tint_text
+from .filter_icons import (IconStyles, SHAPE_LABELS, default_background, filter_icon, parse_tint, tint_text,
+                           parse_glow, glow_key)
+from .themed_dialogs import ThemedDialog
+from .custom_spinbox import CustomSpinBox
 from .custom_message_dialog import show_message
 
 _ICON_LOCATIONS = [
@@ -66,11 +69,76 @@ def _notify_filter_display_changed(widget) -> None:
             pass
 
 
+class GlowDialog(ThemedDialog):
+    """A filter icon's Glow (bright parts glow in their own colours) and
+    Backglow (a blurred, single-colour silhouette behind it), with a live preview."""
+
+    def __init__(self, row: "_TagIconRow", parent=None):
+        super().__init__(f"Glow: {row.tag_name}", parent)
+        self._row = row
+        g = parse_glow(row.icon_glow)
+        self.preview = QLabel()
+        self.preview.setFixedSize(112, 112)
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.lay.addWidget(self.preview, alignment=Qt.AlignHCenter)
+        form = QFormLayout()
+        self.glow_spin = CustomSpinBox()
+        self.glow_spin.setRange(0, 100)
+        self.glow_spin.setSuffix(" %")
+        self.glow_spin.setValue(g["glow"])
+        self.glow_spin.setToolTip("The bright parts of the icon (after its Color) glow in their own colours. 0 = off")
+        form.addRow(self.label("Glow:"), self.glow_spin)
+        back_row = QHBoxLayout()
+        self.back_edit = CustomLineEdit(tint_text(g["back"]))
+        self.back_edit.setPlaceholderText("off")
+        self.back_edit.setToolTip("Backglow: the icon's shape in this colour, blurred, behind it. "
+                                  "R, G, B (0-255) or a hex code; empty = off")
+        back_row.addWidget(self.back_edit, 1)
+        pick = CustomButton("Color...")
+        pick.clicked.connect(self._pick_back)
+        back_row.addWidget(pick)
+        form.addRow(self.label("Backglow Color:"), back_row)
+        self.back_spin = CustomSpinBox()
+        self.back_spin.setRange(0, 100)
+        self.back_spin.setSuffix(" %")
+        self.back_spin.setValue(g["back_amt"])
+        form.addRow(self.label("Backglow Strength:"), self.back_spin)
+        self.lay.addLayout(form)
+        row_l, _ok = self.button_row("OK")
+        self.lay.addLayout(row_l)
+        self.glow_spin.valueChanged.connect(self._update)
+        self.back_spin.valueChanged.connect(self._update)
+        self.back_edit.textChanged.connect(self._update)
+        self.setMinimumWidth(360)
+        self._update()
+
+    def value(self) -> dict:
+        back = parse_tint(self.back_edit.text()) or ""
+        return {"glow": self.glow_spin.value(), "back": back, "back_amt": self.back_spin.value()}
+
+    def _pick_back(self) -> None:
+        current = QColor(parse_tint(self.back_edit.text()) or "#ffffff")
+        color = get_color(current, self, "Choose Backglow Color")
+        if color.isValid():
+            self.back_edit.setText(tint_text(color.name()))
+
+    def _update(self) -> None:
+        r = self._row
+        styles = IconStyles(r.crop_all, {r.tag_name: (r.icon_shape, r.icon_bg)},
+                            {r.tag_name: r.icon_tint} if r.icon_tint else {}, {r.tag_name: self.value()})
+        pm = filter_icon(r.tag_name, r.icon_path, 104, styles)
+        if pm is not None:
+            self.preview.setPixmap(pm)
+        else:
+            self.preview.setText("(no icon)")
+
+
 class _TagIconRow(QFrame):
     def __init__(self, tag_id: int, tag_name: str, icon_path: str | None,
                  category_id: int | None, categories: list[tuple[int, str]],
                  outline_color: str | None = None, icon_shape: str = "", icon_bg: str = "",
-                 crop_all: str = "", is_folder: bool = False, icon_tint: str = "", parent=None):
+                 crop_all: str = "", is_folder: bool = False, icon_tint: str = "", icon_glow: str = "",
+                 parent=None):
         super().__init__(parent)
         self.tag_id = tag_id
         self.tag_name = tag_name
@@ -80,6 +148,7 @@ class _TagIconRow(QFrame):
         self.icon_bg = icon_bg or ""
         self.crop_all = crop_all or ""
         self.icon_tint = icon_tint or ""
+        self.icon_glow = icon_glow or ""
 
         row = QHBoxLayout(self)
         row.setContentsMargins(2, 2, 2, 2)
@@ -139,6 +208,11 @@ class _TagIconRow(QFrame):
         tint_pick_btn = CustomButton("Color...")
         tint_pick_btn.clicked.connect(self._pick_tint)
         row.addWidget(tint_pick_btn)
+        self.glow_btn = CustomButton("Glow...")
+        self.glow_btn.setToolTip("Glow (bright parts glow) and Backglow (a blurred colour halo behind the icon)")
+        self.glow_btn.clicked.connect(self._edit_glow)
+        row.addWidget(self.glow_btn)
+        self._update_glow_button()
 
         # Auto-crop the icon to a shape (gui/filter_icons.py). With "Crop All
         # Filter Icons" on, that shape wins and this box shows it, disabled --
@@ -220,7 +294,25 @@ class _TagIconRow(QFrame):
 
     def _styles(self) -> IconStyles:
         return IconStyles(self.crop_all, {self.tag_name: (self.icon_shape, self.icon_bg)},
-                          {self.tag_name: self.icon_tint} if self.icon_tint else {})
+                          {self.tag_name: self.icon_tint} if self.icon_tint else {},
+                          {self.tag_name: self.icon_glow} if self.icon_glow else {})
+
+    def _update_glow_button(self) -> None:
+        self.glow_btn.setText("Glow: On" if glow_key(self.icon_glow) else "Glow...")
+
+    def _edit_glow(self) -> None:
+        dlg = GlowDialog(self, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        g = dlg.value()
+        self.store_glow(g)
+
+    def store_glow(self, g: dict) -> None:
+        library.set_tag_icon_glow(self.tag_id, g)
+        self.icon_glow = library.tag_icon_glows().get(self.tag_name, "")
+        self._update_glow_button()
+        self._update_icon_thumb()
+        _notify_filter_display_changed(self)
 
     def _store_tint(self) -> None:
         value = parse_tint(self.tint_edit.text())
@@ -713,6 +805,7 @@ class FiltersSettingsPage(QWidget):
                     tuple(sorted(library.tag_outline_colors().items())),
                     tuple(sorted(library.tag_icon_styles().items())),
                     tuple(sorted(library.tag_icon_tints().items())),
+                    tuple(sorted(library.tag_icon_glows().items())),
                     tuple(sorted(library.tag_category_ids().items())), tuple(library.all_categories()), tuple(library.folder_names()))
         except Exception:  # noqa: BLE001
             return None
@@ -727,6 +820,7 @@ class FiltersSettingsPage(QWidget):
         outline_colors = library.tag_outline_colors()
         styles = library.tag_icon_styles()
         tints = library.tag_icon_tints()
+        glows = library.tag_icon_glows()
         category_ids = library.tag_category_ids()
         categories = library.all_categories()
         crop_all = self.crop_all_combo.currentData() or "" if hasattr(self, "crop_all_combo") else ""
@@ -737,6 +831,7 @@ class FiltersSettingsPage(QWidget):
                 tag_id, tag_name, icons.get(tag_name), category_ids.get(tag_id), categories,
                 outline_color=outline_colors.get(tag_name), icon_shape=shape, icon_bg=bg, crop_all=crop_all,
                 is_folder=tag_name.lower() in folders, icon_tint=tints.get(tag_name, ""),
+                icon_glow=glows.get(tag_name, ""),
             )
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._tag_rows.append(row)

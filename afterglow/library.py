@@ -554,6 +554,30 @@ def _tag_icon_tints_query() -> dict[str, str]:
         return {r["name"]: r["icon_tint"] for r in rows}
 
 
+def tag_icon_glows() -> dict[str, str]:
+    """{tag_name: JSON text} for every filter with a Glow / Backglow set
+    (gui/filter_icons.parse_glow reads it)."""
+    return _cached_tags("glows", _tag_icon_glows_query)
+
+
+def _tag_icon_glows_query() -> dict[str, str]:
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT name, icon_glow FROM tags WHERE icon_glow IS NOT NULL AND icon_glow != ''").fetchall()
+        return {r["name"]: r["icon_glow"] for r in rows}
+
+
+def set_tag_icon_glow(tag_id: int, glow: "dict | None") -> None:
+    """A filter icon's Glow / Backglow: {"glow": 0-100, "back": "#rrggbb" or "",
+    "back_amt": 0-100}; None (or both off) clears it."""
+    import json
+    text = None
+    if glow and (int(glow.get("glow") or 0) > 0 or glow.get("back")):
+        text = json.dumps({"glow": int(glow.get("glow") or 0), "back": glow.get("back") or "",
+                           "back_amt": int(glow.get("back_amt", 100))}, sort_keys=True)
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET icon_glow = ? WHERE id = ?", (text, tag_id))
+
+
 def set_tag_icon_tint(tag_id: int, color: str | None) -> None:
     """A filter icon's Color (a hex string: each channel of every pixel is
     multiplied by it), or None for off."""
