@@ -369,7 +369,7 @@ def _filter_icon(info: dict, size: int = 24) -> "QPixmap | None":
     if not p:
         return None
     try:
-        key = (p, size, Path(p).stat().st_mtime_ns)
+        key = (p, size, Path(p).stat().st_mtime_ns, info.get("color") or "")
     except OSError:
         return None
     pm = _icon_cache.get(key)
@@ -377,6 +377,9 @@ def _filter_icon(info: dict, size: int = 24) -> "QPixmap | None":
         img = QImage(p)
         if img.isNull():
             return None
+        if info.get("color"):
+            from .filter_icons import tint_image
+            img = tint_image(img, info["color"])
         pm = QPixmap.fromImage(img.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         if len(_icon_cache) > 400:
             _icon_cache.clear()

@@ -494,6 +494,11 @@ used by Library cards, the Library's filter list, the filters panel and the Sett
   each filter's own shape (rows show it, disabled) and shows each row's background colour box +
   "Background..." (`tags.icon_bg`, `library.set_tag_icon_background`; empty = automatic, the box's
   placeholder shows the automatic colour). Backgrounds are only used with Crop All, as asked.
+- Per-filter **Color** (`tags.icon_tint` "#rrggbb", `library.set_tag_icon_tint` / `tag_icon_tints`):
+  `filter_icons.tint_image` multiplies R/G/B by colour/255 (numpy, alpha kept), applied before the
+  shape crop in `filter_icon`/`shaped_icon` (in `IconStyles.key`/`signature`); typed as "R, G, B" or hex
+  (`parse_tint`/`tint_text`); shared with friends as `"color"` in the filters dict (friend cards and
+  adopting a friend's filter use it). Test: tests/test_icon_color.py.
 - Display > "Controls on the Left" (`FilterDisplaySettings.controls_left`, default True):
   `_TagIconRow.set_controls_left` gives the name a fixed column (longest name + 12 px, so controls line
   up; recomputed on reload/rename) and moves the stretch to a trailing spacer; off = old layout (name

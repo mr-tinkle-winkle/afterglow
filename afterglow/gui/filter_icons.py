@@ -16,6 +16,11 @@ filled badge.
      inside the shape (with a little room) so none of it is cut off, over the
      background when there is one.
 
+"Color" (per filter): every pixel's red, green and blue are multiplied by the
+colour's (value / 255) -- as if the icon were lit by that colour. 255, 255, 255
+leaves it as it is; 0, 0, 125 keeps only blue, at about half its brightness.
+Transparency is untouched.
+
 filter_icon() is the one entry point (Library cards, the Library's filter menu,
 the filters panel, the Settings rows); results are cached by file, its mtime,
 shape, size and background.
@@ -162,13 +167,14 @@ def default_background(path: str) -> QColor:
 _shaped_cache: dict = {}
 
 
-def shaped_icon(path: str, shape: str, size: int, background: "QColor | None" = None) -> "QPixmap | None":
+def shaped_icon(path: str, shape: str, size: int, background: "QColor | None" = None,
+                tint: str = "") -> "QPixmap | None":
     """`path` auto-cropped to `shape` on a size x size transparent square (see
-    the module docstring), over `background` when given."""
-    key = (path, _mtime(path), shape, size, background.name(QColor.HexArgb) if background else "")
+    the module docstring), over `background` when given, its Color applied."""
+    key = (path, _mtime(path), shape, size, background.name(QColor.HexArgb) if background else "", tint)
     if key in _shaped_cache:
         return _shaped_cache[key]
-    image = QImage(path)
+    image = _load(path, tint)
     if image.isNull():
         return None
     content, coverage = _content_box(image)
@@ -200,19 +206,77 @@ def shaped_icon(path: str, shape: str, size: int, background: "QColor | None" = 
     return pixmap
 
 
+def parse_tint(text: str) -> str:
+    """A Color as typed: "0, 0, 125" (0-255 each) or "#00007d". Returns
+    "#rrggbb", "" for empty, or None when it isn't a colour."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    parts = [x for x in text.replace(";", ",").replace(" ", ",").split(",") if x]
+    if len(parts) == 3 and all(x.lstrip("-").isdigit() for x in parts):
+        r, g, b = (max(0, min(255, int(x))) for x in parts)
+        return f"#{r:02x}{g:02x}{b:02x}"
+    c = QColor(text)
+    return c.name() if c.isValid() else None
+
+
+def tint_text(hex_color: str) -> str:
+    """"#00007d" -> "0, 0, 125" (how the Color box shows it)."""
+    c = QColor(hex_color or "")
+    return f"{c.red()}, {c.green()}, {c.blue()}" if hex_color and c.isValid() else ""
+
+
+def tint_image(image: QImage, color: "QColor | str | None") -> QImage:
+    """`image` with each channel multiplied by color's / 255 (alpha kept)."""
+    c = QColor(color) if color else QColor()
+    if image.isNull() or not c.isValid() or (c.red(), c.green(), c.blue()) == (255, 255, 255):
+        return image
+    import numpy as np
+    img = image.convertToFormat(QImage.Format_RGBA8888)
+    w, h = img.width(), img.height()
+    bpl = img.bytesPerLine()
+    arr = np.frombuffer(img.constBits(), dtype=np.uint8, count=bpl * h).reshape(h, bpl)[:, : w * 4]
+    arr = arr.reshape(h, w, 4).astype(np.uint16)
+    mul = np.array([c.red(), c.green(), c.blue()], dtype=np.uint16)
+    arr[..., :3] = (arr[..., :3] * mul + 127) // 255
+    out = np.ascontiguousarray(arr.astype(np.uint8))
+    result = QImage(out.data, w, h, w * 4, QImage.Format_RGBA8888)
+    return result.copy()   # own the pixels (out goes away)
+
+
+_tinted_cache: dict = {}
+
+
+def _load(path: str, tint: str = "") -> QImage:
+    if not tint:
+        return QImage(path)
+    key = (path, _mtime(path), tint)
+    if key not in _tinted_cache:
+        if len(_tinted_cache) > 200:
+            _tinted_cache.clear()
+        _tinted_cache[key] = tint_image(QImage(path), tint)
+    return _tinted_cache[key]
+
+
 class IconStyles:
     """Snapshot of how filter icons are cropped: the global "Crop All Filter
     Icons" shape and each filter's own shape / background."""
 
-    def __init__(self, crop_all: str = "", per_tag: "dict | None" = None):
+    def __init__(self, crop_all: str = "", per_tag: "dict | None" = None, tints: "dict | None" = None):
         self.crop_all = crop_all if crop_all in SHAPES else ""
         self.per_tag = per_tag or {}
+        self.tints = tints or {}
 
     @classmethod
     def load(cls, settings=None) -> "IconStyles":
         from .. import config, library
         settings = settings or config.load_readonly()
-        return cls(getattr(settings.filter_display, "crop_all_icons", ""), library.tag_icon_styles())
+        return cls(getattr(settings.filter_display, "crop_all_icons", ""), library.tag_icon_styles(),
+                   library.tag_icon_tints())
+
+    def tint(self, tag: str) -> str:
+        c = self.tints.get(tag) or ""
+        return QColor(c).name() if c and QColor(c).isValid() else ""
 
     def resolve(self, tag: str, path: str) -> tuple[str, "QColor | None"]:
         """(shape or "", background or None) for this filter's icon."""
@@ -225,10 +289,10 @@ class IconStyles:
     def key(self, tag: str) -> str:
         """Changes whenever this filter's icon would look different (cache keys)."""
         shape, bg = self.per_tag.get(tag, ("", ""))
-        return f"{self.crop_all}|{shape}|{bg if self.crop_all else ''}"
+        return f"{self.crop_all}|{shape}|{bg if self.crop_all else ''}|{self.tint(tag)}"
 
     def signature(self) -> tuple:
-        return (self.crop_all, tuple(sorted(self.per_tag.items())))
+        return (self.crop_all, tuple(sorted(self.per_tag.items())), tuple(sorted(self.tints.items())))
 
 
 def filter_icon(tag: str, path: "str | None", size: int, styles: "IconStyles | None" = None) -> "QPixmap | None":
@@ -238,8 +302,14 @@ def filter_icon(tag: str, path: "str | None", size: int, styles: "IconStyles | N
         return None
     styles = styles or IconStyles.load()
     shape, bg = styles.resolve(tag, path)
+    tint = styles.tint(tag)
     if shape:
-        return shaped_icon(path, shape, size, bg)
+        return shaped_icon(path, shape, size, bg, tint)
+    if tint:
+        image = _load(path, tint)
+        if image.isNull():
+            return None
+        return QPixmap.fromImage(image.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
     pixmap = QPixmap(path)
     if pixmap.isNull():
         return None

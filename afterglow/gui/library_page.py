@@ -1272,6 +1272,7 @@ class _VideoGridTab(QWidget):
             tuple(sorted(library.tag_icons().items())),
             tuple(sorted(library.tag_outline_colors().items())),
             tuple(sorted(library.tag_icon_styles().items())),
+            tuple(sorted(library.tag_icon_tints().items())),
             # NOT self._font_scale: apply_scale() already updates existing
             # cards in place on resize, so it never needs a rebuild (it
             # was here briefly and made the first click after every

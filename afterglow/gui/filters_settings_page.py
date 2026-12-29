@@ -41,7 +41,7 @@ from .custom_checkbox import CustomCheckBox
 from .themed_dialogs import get_color, get_open_file_name, get_text, get_existing_directory
 from .custom_message_dialog import ask_confirm
 from .themed_frame import ThemedFrame
-from .filter_icons import IconStyles, SHAPE_LABELS, default_background, filter_icon
+from .filter_icons import IconStyles, SHAPE_LABELS, default_background, filter_icon, parse_tint, tint_text
 from .custom_message_dialog import show_message
 
 _ICON_LOCATIONS = [
@@ -70,7 +70,7 @@ class _TagIconRow(QFrame):
     def __init__(self, tag_id: int, tag_name: str, icon_path: str | None,
                  category_id: int | None, categories: list[tuple[int, str]],
                  outline_color: str | None = None, icon_shape: str = "", icon_bg: str = "",
-                 crop_all: str = "", is_folder: bool = False, parent=None):
+                 crop_all: str = "", is_folder: bool = False, icon_tint: str = "", parent=None):
         super().__init__(parent)
         self.tag_id = tag_id
         self.tag_name = tag_name
@@ -79,6 +79,7 @@ class _TagIconRow(QFrame):
         self.icon_shape = icon_shape or ""
         self.icon_bg = icon_bg or ""
         self.crop_all = crop_all or ""
+        self.icon_tint = icon_tint or ""
 
         row = QHBoxLayout(self)
         row.setContentsMargins(2, 2, 2, 2)
@@ -94,6 +95,7 @@ class _TagIconRow(QFrame):
         row.addWidget(self.category_combo)
 
         self.icon_thumb = QLabel()
+        self.icon_thumb.setToolTip("How this filter's icon shows on clips")
         self.icon_thumb.setFixedSize(28, 28)
         self.icon_thumb.setAlignment(Qt.AlignCenter)
         row.addWidget(self.icon_thumb)
@@ -123,6 +125,20 @@ class _TagIconRow(QFrame):
         outline_pick_btn = CustomButton("Outline...")
         outline_pick_btn.clicked.connect(self._pick_outline_color)
         row.addWidget(outline_pick_btn)
+
+        # Color: the icon's red / green / blue multiplied by these (0-255 each):
+        # 0, 0, 125 keeps only blue, at about half its brightness
+        self.tint_edit = CustomLineEdit(tint_text(self.icon_tint))
+        self.tint_edit.setPlaceholderText("Color: off")
+        self.tint_edit.setFixedWidth(100)
+        self.tint_edit.setToolTip("Color: each pixel's red, green and blue are multiplied by these (0-255 each).\n"
+                                  "255, 255, 255 = unchanged; 0, 0, 125 = only blue, at half brightness.\n"
+                                  "Empty = off. A hex code works too.")
+        self.tint_edit.editingFinished.connect(self._store_tint)
+        row.addWidget(self.tint_edit)
+        tint_pick_btn = CustomButton("Color...")
+        tint_pick_btn.clicked.connect(self._pick_tint)
+        row.addWidget(tint_pick_btn)
 
         # Auto-crop the icon to a shape (gui/filter_icons.py). With "Crop All
         # Filter Icons" on, that shape wins and this box shows it, disabled --
@@ -203,7 +219,25 @@ class _TagIconRow(QFrame):
         return self.icon_path.rsplit("/", 1)[-1] if self.icon_path else "(no icon)"
 
     def _styles(self) -> IconStyles:
-        return IconStyles(self.crop_all, {self.tag_name: (self.icon_shape, self.icon_bg)})
+        return IconStyles(self.crop_all, {self.tag_name: (self.icon_shape, self.icon_bg)},
+                          {self.tag_name: self.icon_tint} if self.icon_tint else {})
+
+    def _store_tint(self) -> None:
+        value = parse_tint(self.tint_edit.text())
+        if value is None:
+            return                       # not a colour (yet): kept in the box, not stored
+        self.icon_tint = value
+        self.tint_edit.setText(tint_text(value))
+        library.set_tag_icon_tint(self.tag_id, value or None)
+        self._update_icon_thumb()
+        _notify_filter_display_changed(self)
+
+    def _pick_tint(self) -> None:
+        current = QColor(self.icon_tint) if self.icon_tint else QColor("#ffffff")
+        color = get_color(current, self, "Choose Icon Color")
+        if color.isValid():
+            self.tint_edit.setText(tint_text(color.name()))
+            self._store_tint()
 
     def _update_icon_thumb(self) -> None:
         """A real preview of the icon as cards show it (cropped to its shape,
@@ -678,6 +712,7 @@ class FiltersSettingsPage(QWidget):
             return (tuple(library.all_tags_with_ids()), tuple(sorted(library.tag_icons().items())),
                     tuple(sorted(library.tag_outline_colors().items())),
                     tuple(sorted(library.tag_icon_styles().items())),
+                    tuple(sorted(library.tag_icon_tints().items())),
                     tuple(sorted(library.tag_category_ids().items())), tuple(library.all_categories()), tuple(library.folder_names()))
         except Exception:  # noqa: BLE001
             return None
@@ -691,6 +726,7 @@ class FiltersSettingsPage(QWidget):
         icons = library.tag_icons()
         outline_colors = library.tag_outline_colors()
         styles = library.tag_icon_styles()
+        tints = library.tag_icon_tints()
         category_ids = library.tag_category_ids()
         categories = library.all_categories()
         crop_all = self.crop_all_combo.currentData() or "" if hasattr(self, "crop_all_combo") else ""
@@ -700,7 +736,7 @@ class FiltersSettingsPage(QWidget):
             row = _TagIconRow(
                 tag_id, tag_name, icons.get(tag_name), category_ids.get(tag_id), categories,
                 outline_color=outline_colors.get(tag_name), icon_shape=shape, icon_bg=bg, crop_all=crop_all,
-                is_folder=tag_name.lower() in folders,
+                is_folder=tag_name.lower() in folders, icon_tint=tints.get(tag_name, ""),
             )
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._tag_rows.append(row)

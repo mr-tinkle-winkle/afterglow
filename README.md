@@ -119,6 +119,9 @@ Filter icons can be auto-cropped to a circle, hexagon or squircle (Settings > Fi
 all at once with "Crop All Filter Icons", which also gives each filter a background colour inside the
 shape (automatically the opposite of the icon's most common colour). Photos fill the shape; logos with
 transparency are fitted inside it.
+Each filter also has a **Color** (e.g. `0, 0, 125`): every pixel's red, green and blue are multiplied
+by those values / 255, so 0, 0, 125 keeps only blue at about half brightness and 255, 255, 255 leaves the
+icon unchanged (empty = off; a hex code works too). Friends see your filters' colours.
 "Controls on the Left" (on by default) keeps each filter's buttons right after its name instead of
 at the far right of a wide window.
 

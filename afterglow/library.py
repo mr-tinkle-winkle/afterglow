@@ -543,6 +543,24 @@ def tag_icon_styles() -> dict[str, tuple[str, str]]:
     return _cached_tags("styles", _tag_icon_styles_query)
 
 
+def tag_icon_tints() -> dict[str, str]:
+    """{tag_name: "#rrggbb"} for every filter with a Color set (gui/filter_icons.tint_image)."""
+    return _cached_tags("tints", _tag_icon_tints_query)
+
+
+def _tag_icon_tints_query() -> dict[str, str]:
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT name, icon_tint FROM tags WHERE icon_tint IS NOT NULL AND icon_tint != ''").fetchall()
+        return {r["name"]: r["icon_tint"] for r in rows}
+
+
+def set_tag_icon_tint(tag_id: int, color: str | None) -> None:
+    """A filter icon's Color (a hex string: each channel of every pixel is
+    multiplied by it), or None for off."""
+    with db.get_conn() as conn:
+        conn.execute("UPDATE tags SET icon_tint = ? WHERE id = ?", (color or None, tag_id))
+
+
 def tag_outline_colors() -> dict[str, str]:
     return _cached_tags("outlines", _tag_outline_colors_query)
 

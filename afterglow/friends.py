@@ -284,6 +284,7 @@ def publish(settings=None) -> "dict | None":
         icons = library.tag_icons()
         outlines = library.tag_outline_colors()
         styles = library.tag_icon_styles()
+        tints = library.tag_icon_tints()
         grouped, _loose = library.tags_grouped_by_category()
         category_of = {t: c for c, ts in grouped.items() for t in ts}
         filters, keep_icons = {}, set()
@@ -299,7 +300,7 @@ def publish(settings=None) -> "dict | None":
                 icon_rel = f"filters/{fname}"
             shape, bg = styles.get(tag, ("", ""))
             filters[tag] = {"icon": icon_rel, "outline_color": outlines.get(tag, ""), "shape": shape,
-                            "background": bg, "category": category_of.get(tag, "")}
+                            "background": bg, "color": tints.get(tag, ""), "category": category_of.get(tag, "")}
         _prune(me / "filters", keep_icons)
 
         # ---- stats (what a friend's Stats page shows about you)
@@ -476,6 +477,8 @@ def download_filter(friend: Friend, name: str) -> str:
             library.set_tag_icon_shape(tag_id, info["shape"])
         if info.get("background"):
             library.set_tag_icon_background(tag_id, info["background"])
+    if info.get("color") and name not in library.tag_icon_tints():
+        library.set_tag_icon_tint(tag_id, info["color"])
     cat = (info.get("category") or "").strip()
     if cat and library.tag_category_ids().get(tag_id) is None:
         library.set_tag_category(tag_id, library.create_category(cat))
