@@ -51,7 +51,14 @@ check(b.pixelColor(48, 48) == img.pixelColor(48, 48), "...behind the icon (the i
 weak = fi.apply_glow(img, {"back": "#ff0000", "back_amt": 30}).pixelColor(20, 48)
 check(weak.alpha() < halo.alpha(), "...strength scales it")
 
-check(fi.parse_glow('{"glow": 150, "back": "nope"}') == {"glow": 100, "back": "", "back_amt": 100}, "stored values are clamped/validated")
+check(fi.parse_glow('{"glow": 150, "back": "nope"}') == {"glow": 100, "back": "", "back_amt": 100, "over": True},
+      "stored values are clamped/validated; Glow Over the Icon on by default")
+inner = (36, 48)   # the dark ring next to the bright centre, inside the artwork
+over = fi.apply_glow(img, {"glow": 100}).pixelColor(*inner)
+around = fi.apply_glow(img, {"glow": 100, "over": False})
+check(over.lightness() > around.pixelColor(*inner).lightness() + 3,
+      f"Glow Over the Icon: brighter on the artwork itself ({over.getRgb()} vs {around.pixelColor(*inner).getRgb()})")
+check(fi.glow_key({"glow": 50}) != fi.glow_key({"glow": 50, "over": False}), "...and part of the cache key")
 
 db.init_db()
 icon = Path(HOME) / "icon.png"
@@ -60,7 +67,8 @@ library.create_tag("Shiny")
 tid = next(i for i, n in library.all_tags_with_ids() if n == "Shiny")
 library.set_tag_icon(tid, str(icon))
 library.set_tag_icon_glow(tid, {"glow": 60, "back": "#00ff00", "back_amt": 90})
-check(json.loads(library.tag_icon_glows()["Shiny"]) == {"glow": 60, "back": "#00ff00", "back_amt": 90}, "stored per filter")
+check(json.loads(library.tag_icon_glows()["Shiny"]) == {"glow": 60, "back": "#00ff00", "back_amt": 90, "over": True},
+      "stored per filter")
 styles = fi.IconStyles.load()
 pm = fi.filter_icon("Shiny", str(icon), 96, styles)
 c = pm.toImage().pixelColor(20, 48)
@@ -80,6 +88,9 @@ check(row.glow_btn.text() == "Glow: On", "the row's button shows it's on")
 dlg = GlowDialog(row)
 check(dlg.glow_spin.value() == 60 and dlg.back_edit.text() == "0, 255, 0" and dlg.back_spin.value() == 90,
       "the dialog opens with the stored values")
+check(dlg.over_check.isChecked(), "the dialog's Glow Over the Icon box is on")
+dlg.over_check.setChecked(False)
+check(dlg.value()["over"] is False, "...and can be turned off")
 dlg.glow_spin.setValue(0)
 dlg.back_edit.setText("")
 check(dlg.preview.pixmap() is not None and not dlg.preview.pixmap().isNull(), "live preview")

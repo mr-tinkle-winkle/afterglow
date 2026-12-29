@@ -573,7 +573,8 @@ def set_tag_icon_glow(tag_id: int, glow: "dict | None") -> None:
     text = None
     if glow and (int(glow.get("glow") or 0) > 0 or glow.get("back")):
         text = json.dumps({"glow": int(glow.get("glow") or 0), "back": glow.get("back") or "",
-                           "back_amt": int(glow.get("back_amt", 100))}, sort_keys=True)
+                           "back_amt": int(glow.get("back_amt", 100)),
+                           "over": glow.get("over", True) is not False}, sort_keys=True)
     with db.get_conn() as conn:
         conn.execute("UPDATE tags SET icon_glow = ? WHERE id = ?", (text, tag_id))
 

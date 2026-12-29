@@ -299,14 +299,15 @@ def parse_glow(value) -> dict:
         glow, amt = 0, 100
     back = value.get("back") or ""
     back = QColor(back).name() if back and QColor(back).isValid() else ""
-    return {"glow": glow, "back": back, "back_amt": amt}
+    over = value.get("over", True)
+    return {"glow": glow, "back": back, "back_amt": amt, "over": over is not False}
 
 
 def glow_key(g: dict) -> str:
     g = parse_glow(g)
     if not g["glow"] and not g["back"]:
         return ""
-    return f"g{g['glow']}b{g['back']}{g['back_amt'] if g['back'] else ''}"
+    return f"g{g['glow']}{'' if g['over'] else 'u'}b{g['back']}{g['back_amt'] if g['back'] else ''}"
 
 
 def apply_glow(image: QImage, g: dict) -> QImage:
@@ -332,9 +333,11 @@ def apply_glow(image: QImage, g: dict) -> QImage:
         bright = np.concatenate([rgb * m[..., None], m[..., None]], axis=2)
         k = g["glow"] / 100.0 * 1.4
         glow = np.clip(_blur(bright, size * 0.08) * k + _blur(bright, size * 0.025) * k * 0.5, 0.0, 1.0)
-        # screen (brightens, never blows out), mostly around the bright parts:
-        # over the icon itself only lightly, so its colours aren't washed out
-        out = out + glow * (1.0 - out) * (1.0 - 0.7 * base[..., 3:4])
+        # screen (brightens, never blows out). "Glow Over the Icon" (default)
+        # spreads it across the artwork too; off, it's mostly around it, so the
+        # icon's own colours aren't lightened
+        spread = 1.0 if g["over"] else (1.0 - 0.7 * base[..., 3:4])
+        out = out + glow * (1.0 - out) * spread
     if g["back"] and g["back_amt"]:
         c = QColor(g["back"])
         col = np.array([c.redF(), c.greenF(), c.blueF()], dtype=np.float32)

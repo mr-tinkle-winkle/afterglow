@@ -88,6 +88,11 @@ class GlowDialog(ThemedDialog):
         self.glow_spin.setValue(g["glow"])
         self.glow_spin.setToolTip("The bright parts of the icon (after its Color) glow in their own colours. 0 = off")
         form.addRow(self.label("Glow:"), self.glow_spin)
+        self.over_check = CustomCheckBox()
+        self.over_check.setChecked(g["over"])
+        self.over_check.setToolTip("The glow spreads across the icon itself too (off: mostly around it, "
+                                   "keeping the icon's own colours)")
+        form.addRow(self.label("Glow Over the Icon:"), self.over_check)
         back_row = QHBoxLayout()
         self.back_edit = CustomLineEdit(tint_text(g["back"]))
         self.back_edit.setPlaceholderText("off")
@@ -109,12 +114,14 @@ class GlowDialog(ThemedDialog):
         self.glow_spin.valueChanged.connect(self._update)
         self.back_spin.valueChanged.connect(self._update)
         self.back_edit.textChanged.connect(self._update)
+        self.over_check.toggled.connect(self._update)
         self.setMinimumWidth(360)
         self._update()
 
     def value(self) -> dict:
         back = parse_tint(self.back_edit.text()) or ""
-        return {"glow": self.glow_spin.value(), "back": back, "back_amt": self.back_spin.value()}
+        return {"glow": self.glow_spin.value(), "back": back, "back_amt": self.back_spin.value(),
+                "over": self.over_check.isChecked()}
 
     def _pick_back(self) -> None:
         current = QColor(parse_tint(self.back_edit.text()) or "#ffffff")

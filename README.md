@@ -122,7 +122,8 @@ transparency are fitted inside it.
 Each filter also has a **Color** (e.g. `0, 0, 125`): every pixel's red, green and blue are multiplied
 by those values / 255, so 0, 0, 125 keeps only blue at about half brightness and 255, 255, 255 leaves the
 icon unchanged (empty = off; a hex code works too). **Glow...** opens Glow (the icon's bright parts,
-after Color, glow in their own colours) and Backglow (the icon's shape in a colour you pick, blurred,
+after Color, glow in their own colours; "Glow Over the Icon", on by default, spreads it across the
+icon itself too, off keeps it mostly around it) and Backglow (the icon's shape in a colour you pick, blurred,
 behind it), each 0-100 %, with a live preview. Friends see your filters' colours and glows.
 "Controls on the Left" (on by default) keeps each filter's buttons right after its name instead of
 at the far right of a wide window.

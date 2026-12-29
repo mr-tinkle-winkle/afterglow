@@ -502,8 +502,8 @@ used by Library cards, the Library's filter list, the filters panel and the Sett
 - Per-filter **Glow / Backglow** (`tags.icon_glow` JSON {glow %, back "#rrggbb", back_amt %},
   `library.set_tag_icon_glow` / `tag_icon_glows`, `filter_icons.parse_glow`): `apply_glow` runs on the
   finished icon (after Color + crop; numpy, premultiplied, 3x box blur): Glow = bright-pass
-  (0.7*max channel + 0.3*luma, from 0.5) blurred at 8 % + 2.5 % of the size, screened mostly outside the
-  artwork (x(1-0.7a)); Backglow = alpha blurred at 11 %, filled with the colour, drawn behind. Cached
+  (0.7*max channel + 0.3*luma, from 0.5) blurred at 8 % + 2.5 % of the size, screened over everything (`over`,
+  "Glow Over the Icon", default True) or mostly outside the artwork (x(1-0.7a)); Backglow = alpha blurred at 11 %, filled with the colour, drawn behind. Cached
   per icon key (`_glow_cache`, `glow_key` in `IconStyles.key`). Row button "Glow..." / "Glow: On" ->
   `GlowDialog` (live preview). Shared with friends as `"glow"`. Test: tests/test_icon_glow.py.
 - Display > "Controls on the Left" (`FilterDisplaySettings.controls_left`, default True):
