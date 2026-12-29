@@ -119,6 +119,8 @@ Filter icons can be auto-cropped to a circle, hexagon or squircle (Settings > Fi
 all at once with "Crop All Filter Icons", which also gives each filter a background colour inside the
 shape (automatically the opposite of the icon's most common colour). Photos fill the shape; logos with
 transparency are fitted inside it.
+"Controls on the Left" (on by default) keeps each filter's buttons right after its name instead of
+at the far right of a wide window.
 
 Filters are picked in one panel everywhere (with a search box and a Default / Recently Used / Most
 Common sort on top): a card's Filters button, "Filters..." in a card's

@@ -494,6 +494,10 @@ used by Library cards, the Library's filter list, the filters panel and the Sett
   each filter's own shape (rows show it, disabled) and shows each row's background colour box +
   "Background..." (`tags.icon_bg`, `library.set_tag_icon_background`; empty = automatic, the box's
   placeholder shows the automatic colour). Backgrounds are only used with Crop All, as asked.
+- Display > "Controls on the Left" (`FilterDisplaySettings.controls_left`, default True):
+  `_TagIconRow.set_controls_left` gives the name a fixed column (longest name + 12 px, so controls line
+  up; recomputed on reload/rename) and moves the stretch to a trailing spacer; off = old layout (name
+  stretches, controls at the right edge). Test: tests/test_filter_controls_left.py.
 - "Auto": transparent margins are trimmed first; an (almost) opaque image (>= 90% opaque after
   trimming: a photo / screenshot) COVERS the shape, centred; one with real transparency (a logo or
   glyph) is FITTED inside the shape's inner square with a little room, so nothing is cut off.

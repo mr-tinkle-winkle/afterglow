@@ -82,6 +82,7 @@ class _TagIconRow(QFrame):
 
         row = QHBoxLayout(self)
         row.setContentsMargins(2, 2, 2, 2)
+        self._row = row
 
         self.name_label = QLabel(tag_name)
         row.addWidget(self.name_label, stretch=1)
@@ -156,6 +157,16 @@ class _TagIconRow(QFrame):
         rename_btn = CustomButton("Rename")
         rename_btn.clicked.connect(self._rename)
         row.addWidget(rename_btn)
+        row.addStretch(0)   # takes the spare width instead of the name with Controls on the Left
+
+    def set_controls_left(self, on: bool, name_width: int = 0) -> None:
+        """Controls on the Left: the name gets a fixed column (the longest name, so
+        every row's controls line up) and the spare width goes after the controls."""
+        last = self._row.count() - 1
+        self._row.setStretch(0, 0 if on else 1)
+        self._row.setStretch(last, 1 if on else 0)
+        self.name_label.setFixedWidth(name_width) if on and name_width > 0 else (
+            self.name_label.setMinimumWidth(0), self.name_label.setMaximumWidth(16777215))
 
     def _store_folder(self, on: bool) -> None:
         library.set_tag_folder(self.tag_id, on)
@@ -319,6 +330,11 @@ class _TagIconRow(QFrame):
             return
         self.tag_name = new_name
         self.name_label.setText(new_name)
+        page = self.parent()
+        while page is not None and not hasattr(page, "_apply_controls_left"):
+            page = page.parent()
+        if page is not None:
+            page._apply_controls_left()   # a longer name widens the name column
 
 
 class _MultiFilterSelectButton(QToolButton):
@@ -602,6 +618,13 @@ class FiltersSettingsPage(QWidget):
         self.crop_all_combo.currentIndexChanged.connect(self._on_crop_all_changed)
         form.addRow("Crop All Filter Icons:", self.crop_all_combo)
 
+        self.controls_left_check = CustomCheckBox()
+        self.controls_left_check.setChecked(getattr(self._settings.filter_display, "controls_left", True))
+        self.controls_left_check.setToolTip("Each filter's buttons sit right after its name instead of at the "
+                                            "far right of the window")
+        self.controls_left_check.toggled.connect(lambda _on: self._apply_controls_left())
+        form.addRow("Controls on the Left:", self.controls_left_check)
+
         layout.addWidget(display_group)
 
         icons_group = CustomGroupBox("Tag Icons")
@@ -622,6 +645,14 @@ class FiltersSettingsPage(QWidget):
 
         self._reload_tag_rows()
         return page
+
+    def _apply_controls_left(self) -> None:
+        on = self.controls_left_check.isChecked() if hasattr(self, "controls_left_check") else True
+        width = 0
+        for row in self._tag_rows:
+            width = max(width, row.name_label.sizeHint().width())
+        for row in self._tag_rows:
+            row.set_controls_left(on, width + 12)
 
     def _on_crop_all_changed(self, _index: int) -> None:
         shape = self.crop_all_combo.currentData() or ""
@@ -673,6 +704,7 @@ class FiltersSettingsPage(QWidget):
             )
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._tag_rows.append(row)
+        self._apply_controls_left()
 
     # ------------------------------------------------------------ Auto Add Filter tab
 
@@ -847,6 +879,7 @@ class FiltersSettingsPage(QWidget):
         settings.filter_display.show_filter_icons = self.show_icons_check.isChecked()
         settings.filter_display.filter_icon_location = self.icon_location_combo.currentData()
         settings.filter_display.crop_all_icons = self.crop_all_combo.currentData() or ""
+        settings.filter_display.controls_left = self.controls_left_check.isChecked()
         settings.auto_filters = [
             row.to_rule() for row in self._auto_rows if row.to_rule().tag_names
         ]

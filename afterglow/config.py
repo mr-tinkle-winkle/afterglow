@@ -81,6 +81,9 @@ class FilterDisplaySettings:
     # colour inside the shape (automatic: the opposite of the icon's most
     # common colour). See gui/filter_icons.py.
     crop_all_icons: str = ""
+    # Settings > Filters: each filter's controls sit right after its name, on the
+    # left (off: the name takes the spare width and the controls sit at the right edge)
+    controls_left: bool = True
     # Order of the filters menu (the panel for adding filters to clips):
     # "" = as always (categories), "recent" = most recently used first,
     # "common" = on the most clips first. Remembered from the menu itself.
