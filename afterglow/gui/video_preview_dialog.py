@@ -590,7 +590,7 @@ class VideoPreviewContent(QWidget):
         self.trim_timeline.drag_started.connect(self._on_trim_drag_started)
         self.trim_timeline.drag_finished.connect(self._on_trim_drag_finished)
         self.trim_timeline.sections_changed.connect(self._on_sections_changed)
-        self.trim_timeline.setToolTip("Left: seek.  Right-drag: move the nearest cut edge.\n"
+        self.trim_timeline.setToolTip("Left: seek.  Right-drag: move the edge on that side of the playhead.\n"
                                       "Middle-drag: cut / restore everything under the drag.\n"
                                       "Middle-click: flip one section (it melds with its neighbours).\n"
                                       "Ctrl+Z / Ctrl+Y: undo / redo")

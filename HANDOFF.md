@@ -124,8 +124,9 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   bar holds KEPT intervals (`keeps`, normalized: sorted, merged when a cut between is < `MIN_GAP`,
   slivers dropped). `invert_range` (middle-drag; symmetric difference with [a, b]; refuses to leave
   nothing), `invert_section` (middle-tap: the whole section under t, which melds via normalize),
-  `move_edge`/`nearest_edge` (right-drag; edges = every kept start/end; the outer ones replace the
-  old start/end handles), undo/redo stacks on the bar (previewer Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z,
+  `move_edge`/`grab_edge` (right-drag; edges = every kept start/end; a click on a handle grabs it,
+  inside a section the edge on the click's side of the playhead, before/after the sections the outer
+  edge, in a gap the nearer edge; the outer ones replace the old start/end handles), undo/redo stacks on the bar (previewer Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z,
   `WidgetWithChildrenShortcut`). `start`/`end` stay the outer bounds for old callers; `set_range`
   makes one section. `PreviewTrimBar.dragging_time` = the edge being dragged (the previewer
   live-seeks there). Previewer: "Skip Cuts" (`AppSettings.preview_skip_cuts`, on) seeks to the next

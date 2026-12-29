@@ -51,6 +51,15 @@ check(q.normalize([(0, 0.02), (1, 4)], D) == [(1, 4)], "a sliver of a kept bit d
 check(q.move_edge([(0, 3), (5, 10)], 1, 4.0, D) == [(0, 4.0), (5, 10)], "an edge moves")
 check(q.move_edge([(0, 3), (5, 10)], 1, 9.0, D) == [(0, 5), (5, 10)], "...but not past its neighbour")
 check(q.nearest_edge([(0, 3), (5, 10)], 4.4, D) == 2, "the nearest edge")
+# right-click: the side of the playhead decides, not the half of the clip
+check(q.grab_edge([(0, 10)], 6.0, 8.0, D) == 0, "left of the playhead (past the middle) pulls the start in")
+check(q.grab_edge([(0, 10)], 4.0, 2.0, D) == 1, "right of the playhead (before the middle) pulls the end in")
+check(q.grab_edge([(0, 4), (6, 10)], 7.0, 8.0, D) == 2 and q.grab_edge([(0, 4), (6, 10)], 9.0, 8.0, D) == 3,
+      "inside a section: that section's edge on the click's side of the playhead")
+check(q.grab_edge([(0, 4), (6, 10)], 3.0, 8.0, D) == 0, "playhead past the section: its start (playhead held inside it)")
+check(q.grab_edge([(2, 8)], 1.0, 5.0, D) == 0 and q.grab_edge([(2, 8)], 9.0, 5.0, D) == 1, "outside the clip's sections: that outer edge")
+check(q.grab_edge([(0, 10)], 9.9, 2.0, D, near=0.2) == 1 and q.grab_edge([(0, 10)], 0.1, 8.0, D, near=0.2) == 0,
+      "right on a handle: that handle")
 
 # ---------------------------------------------------------------- the trim bar
 db.init_db()
@@ -90,6 +99,19 @@ bar._press_at(x(0.1))
 bar._drag_to(0.5)
 bar._release()
 check(abs(bar.keeps()[0][0] - 0.5) < 1e-6 and abs(bar.start - 0.5) < 1e-6, "the outer edge = the old start handle")
+bar.set_keeps([(0.0, 8.0)])
+bar.set_playhead(7.0)
+bar._press_at(x(5.0))
+bar._drag_to(6.0)
+bar._release()
+check(abs(bar.keeps()[0][0] - 6.0) < 1e-6 and abs(bar.keeps()[0][1] - 8.0) < 1e-6,
+      f"bar: right-drag left of the playhead (in the right half) moves the start ({bar.keeps()})")
+bar.set_keeps([(0.0, 8.0)])
+bar.set_playhead(1.0)
+bar._press_at(x(3.0))
+bar._drag_to(2.0)
+bar._release()
+check(abs(bar.keeps()[0][1] - 2.0) < 1e-6, f"...right of the playhead moves the end ({bar.keeps()})")
 bar.set_range(1.0, 7.0)
 check(bar.keeps() == [(1.0, 7.0)] and bar.start == 1.0 and bar.end == 7.0, "set_range: one section")
 

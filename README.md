@@ -143,8 +143,9 @@ Qt's default platform theme instead).
 The bar is a row of sections, kept or cut (cut ones are hatched). **Middle-drag** across it flips
 everything under the drag: footage there is cut, cut parts are restored. **Middle-click** flips the
 one section under the cursor, and it melds with matching neighbours (on|off|on, middle-click the off:
-one long on). **Right-drag** moves the nearest section edge (the outer edges are the old start/end
-handles). **Ctrl+Z / Ctrl+Y** undo and redo. **Skip Cuts** (on by default) jumps over the cuts while
+one long on). **Right-drag** on a handle moves it; elsewhere in a section it moves that section's edge on
+the side of the playhead you clicked (left of it: the start, right of it: the end), as the old
+start/end handles did. **Ctrl+Z / Ctrl+Y** undo and redo. **Skip Cuts** (on by default) jumps over the cuts while
 playing; off, everything plays. **Save Trim** writes only the kept sections, frame-exact, with a
 few milliseconds of sound fade at each join so cuts don't click (Frame Perfect Accuracy = a full
 re-encode instead of the fast smart export); Undo Edits restores the original. The **Advanced

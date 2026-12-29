@@ -133,13 +133,15 @@ class PreviewTrimBar(TrimTimeline):
         flat = quick_trim.edges(self._keeps, self._duration)
         return flat[self._edge] if self._edge < len(flat) else None
 
-    # right-drag: the nearest edge
+    # right-drag: an edge close to the click, else the section's edge on the
+    # click's side of the playhead
     def _press_at(self, x: float) -> None:
         if not self._keeps:
             return super()._press_at(x)
         t = self._x_to_time(x)
         self._drag_base = list(self._keeps)
-        self._edge = quick_trim.nearest_edge(self._keeps, t, self._duration)
+        near = self._handle_width * 1.5 / max(self._usable_width(), 1) * self._duration
+        self._edge = quick_trim.grab_edge(self._keeps, t, self._playhead, self._duration, near)
         self._dragging = "start" if self._edge % 2 == 0 else "end"
         self.drag_started.emit()
         self._drag_to(t)

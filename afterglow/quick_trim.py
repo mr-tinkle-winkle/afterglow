@@ -127,6 +127,32 @@ def nearest_edge(keeps, t: float, duration: float) -> int:
     return min(range(len(flat)), key=lambda i: abs(flat[i] - t))
 
 
+def grab_edge(keeps, t: float, playhead: float, duration: float, near: float = 0.0) -> int:
+    """The edge a right-click at t grabs (index into edges()).
+
+    An edge within `near` seconds of the click is grabbed directly. A click
+    inside a kept section grabs that section's edge on the click's side of
+    the playhead (the playhead held inside the section): left of it pulls
+    the start in, right of it pulls the end in. A click before the first or
+    after the last section moves that outer edge; one in a cut gap takes
+    the gap's nearer edge."""
+    flat = edges(keeps, duration)
+    if not flat:
+        return -1
+    best = nearest_edge(keeps, t, duration)
+    if near > 0 and abs(flat[best] - t) <= near:
+        return best
+    if t <= flat[0]:
+        return 0
+    if t >= flat[-1]:
+        return len(flat) - 1
+    for k, (a, b) in enumerate(keeps):
+        if a <= t <= b:
+            ph = min(max(playhead, a), b)
+            return 2 * k if t < ph else 2 * k + 1
+    return best
+
+
 def kept_total(keeps) -> float:
     return sum(b - a for a, b in keeps)
 
