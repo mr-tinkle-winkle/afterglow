@@ -91,6 +91,12 @@ class FriendsSettingsPage(QWidget):
                                            "the title (filters without an icon are just named).")
         form.addRow("Show Filter Icons:", self.friend_icons_check)
 
+        self.sync_filters_check = CustomCheckBox()
+        self.sync_filters_check.setChecked(bool(getattr(f, "sync_downloaded_filters", True)))
+        self.sync_filters_check.setToolTip("Filters you download from a friend (as new filters) keep following "
+                                           "theirs: icon, outline, Color, crop, glow and category.")
+        form.addRow("Sync Downloaded Filters:", self.sync_filters_check)
+
         self.backup_check = CustomCheckBox()
         self.backup_check.setChecked(f.backup)
         self.backup_check.setToolTip("Keep a backup of your settings, library and filter icons in the "
@@ -289,6 +295,7 @@ class FriendsSettingsPage(QWidget):
                 force=(f.medal_max_clips, f.medal_scroll) != medal_before[2:]))
         settings.appearance.simple_friend_cards = self.simple_friend_cards_check.isChecked()
         f.show_filter_icons = self.friend_icons_check.isChecked()
+        f.sync_downloaded_filters = self.sync_filters_check.isChecked()
         f.folder = self.folder_edit.text().strip()
         f.name = self.name_edit.text().strip()
         f.description = self.desc_edit.text().strip()

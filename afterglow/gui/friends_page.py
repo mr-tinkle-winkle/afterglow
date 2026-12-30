@@ -20,13 +20,15 @@ from PySide6.QtCore import Qt, Signal, QSize, QTimer, QObject, QRectF, QPoint
 from PySide6.QtGui import QPainter, QPainterPath, QPixmap, QMovie, QColor, QImage, QFont, QPalette
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedWidget, QScrollArea, QGridLayout,
-    QAbstractButton, QMenu, QDialog, QSlider, QSizePolicy,
+    QAbstractButton, QMenu, QDialog, QSlider, QSizePolicy, QFrame,
 )
 
 from .. import config as config_module, friends as friends_mod, library
 from .custom_button import CustomButton
 from .custom_line_edit import CustomLineEdit
 from .custom_message_dialog import show_message
+from .custom_checkbox import CustomCheckBox
+from .themed_dialogs import ThemedDialog
 from .theme import Theme, contrast_text
 from . import theme_presets, thumb_loader
 
@@ -361,6 +363,73 @@ class _FiltersMenu(QMenu):
             self.download_requested.emit(name)
 
 
+class DownloadFiltersDialog(ThemedDialog):
+    """Download Filters: tick several of a friend's filters (Select All ticks
+    every one) and download them in one go."""
+
+    def __init__(self, friend, parent=None):
+        super().__init__(f"Download Filters from {friend.name or 'Friend'}", parent)
+        self.friend = friend
+        have = {n.lower() for n in library.all_known_tags()}
+        self.checks: dict = {}
+        top = QHBoxLayout()
+        self.select_all_btn = CustomButton("Select All")
+        self.select_all_btn.clicked.connect(self._toggle_all)
+        top.addWidget(self.select_all_btn)
+        top.addStretch(1)
+        self.lay.addLayout(top)
+        box = QWidget()
+        col = QVBoxLayout(box)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(4)
+        names = sorted(friend.filters, key=lambda n: ((friend.filters[n].get("category") or "~").lower(), n.lower()))
+        for name in names:
+            info = friend.filters[name]
+            r = QHBoxLayout()
+            cb = CustomCheckBox()
+            cb.toggled.connect(self._update)
+            r.addWidget(cb)
+            icon = QLabel()
+            icon.setFixedSize(24, 24)
+            pm = _filter_icon(info)
+            if pm is not None:
+                icon.setPixmap(pm)
+            r.addWidget(icon)
+            text = name + (f"   ·  {info['category']}" if info.get("category") else "")
+            if name.lower() in have:
+                text += "   (you have one by this name: fills in what yours lacks)"
+            r.addWidget(self.label(text, dim=name.lower() in have), 1)
+            col.addLayout(r)
+            self.checks[name] = cb
+        col.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(box)
+        scroll.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setMinimumHeight(min(420, 34 * max(1, len(names)) + 10))
+        self.lay.addWidget(scroll, 1)
+        row, self.download_btn = self.button_row("Download")
+        self.lay.addLayout(row)
+        self.setMinimumWidth(460)
+        self._update()
+
+    def selected(self) -> list:
+        return [n for n, cb in self.checks.items() if cb.isChecked()]
+
+    def _toggle_all(self) -> None:
+        on = not (self.checks and all(cb.isChecked() for cb in self.checks.values()))
+        for cb in self.checks.values():
+            cb.setChecked(on)
+
+    def _update(self) -> None:
+        n = len(self.selected())
+        self.download_btn.setText(f"Download {n}" if n else "Download")
+        self.download_btn.setEnabled(n > 0)
+        every = bool(self.checks) and n == len(self.checks)
+        self.select_all_btn.setText("Select None" if every else "Select All")
+
+
 _icon_cache: dict = {}
 
 
@@ -587,13 +656,21 @@ class FriendLibraryView(QWidget):
                 pm = _filter_icon(info)
                 if pm is not None:
                     a.setIcon(pm)
-        if self._active:
+        multi = None
+        if self._active or (self.friend.filters and not self.friend.is_me):
             menu.addSeparator()
+        if self.friend.filters and not self.friend.is_me:
+            multi = menu.addAction("Download Filters…")
+            multi.setToolTip("Pick several of their filters (or Select All) and download them at once")
+        if self._active:
             clear = menu.addAction("Clear")
             clear.setData("")
         menu.download_requested.connect(self.download_filter)
         chosen = menu.exec(self.filters_btn.mapToGlobal(QPoint(0, self.filters_btn.height())))
         if chosen is None:
+            return
+        if multi is not None and chosen is multi:
+            self.download_many()
             return
         name = chosen.data()
         if name == "":
@@ -601,6 +678,19 @@ class FriendLibraryView(QWidget):
         elif name:
             self._active.symmetric_difference_update({name})
         self._apply()
+
+    def download_many(self) -> None:
+        dlg = DownloadFiltersDialog(self.friend, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        names = dlg.selected()
+        try:
+            done = friends_mod.download_filters(self.friend, names)
+        except Exception as e:  # noqa: BLE001
+            show_message(self, "Download Filters", str(e))
+            return
+        self.status.setText(f"Downloaded {len(done)} filter{'s' if len(done) != 1 else ''} into your filters.")
+        QTimer.singleShot(4000, lambda: self.status.setText(""))
 
     def download_filter(self, name: str) -> None:
         try:
@@ -987,6 +1077,10 @@ class FriendsPage(QWidget):
             return
         self._signature = sig
         self.friends = friends
+        try:
+            friends_mod.sync_downloaded_filters(friends)   # Sync Downloaded Filters (no-op if they match)
+        except Exception:  # noqa: BLE001
+            pass
         for r in self.rows:
             r.deleteLater()
         self.rows = []

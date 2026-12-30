@@ -314,6 +314,37 @@ class MainWindow(QMainWindow):
                 self._on_nav_clicked(_LIBRARY_INDEX)
         if has and self._friends_page is not None and self.stack.currentIndex() == _FRIENDS_INDEX:
             self._friends_page.refresh()
+        if has:
+            self._sync_friend_filters()
+
+    def _sync_friend_filters(self) -> None:
+        """Sync Downloaded Filters without the Friends tab open: when a friend's
+        filters change (their library.json or filter pictures), their downloaded filters
+        follow it. Nothing is written when the looks already match."""
+        from .. import friends as friends_mod
+        try:
+            if not getattr(config_module.load_readonly().friends, "sync_downloaded_filters", True):
+                return
+            if not friends_mod.downloaded_filters():
+                return
+            fl = friends_mod.list_friends()
+            def stamp(f):
+                # their library.json (filters' looks) and filter pictures --
+                # profile.json's "updated" doesn't change for those
+                out = [f.id]
+                for p in [f.dir / friends_mod.LIBRARY, *sorted((f.dir / "filters").glob("*"))]:
+                    try:
+                        out.append(p.stat().st_mtime_ns)
+                    except OSError:
+                        out.append(0)
+                return tuple(out)
+            sig = tuple(stamp(f) for f in fl)
+            if sig == getattr(self, "_filter_sync_sig", None):
+                return
+            self._filter_sync_sig = sig
+            friends_mod.sync_downloaded_filters(fl)
+        except Exception:  # noqa: BLE001
+            pass
 
     def open_friend(self, friend_id: str) -> None:
         """Settings > Stats > a friend: their library on the Friends page."""

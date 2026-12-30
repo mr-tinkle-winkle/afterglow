@@ -242,7 +242,12 @@ When the shared folder is on the same drive as your clips, clips are hard-linked
 Once a friend's folder shows up, a **Friends** button appears in the sidebar under Library. It lists
 your friends; click one to see their edited clips with their filters. Click a clip to play it (with
 their input overlay; click outside it or press Escape to close); right-click for Copy, Open Location and Save to My Library. Right-click one of
-their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours.
+their filters in the Filters menu > **Download Filter** to add it (icon, colour, category) to yours, or
+pick **Download Filters…** at the bottom of that menu to tick several (or **Select All**) and download
+them at once. With **Sync Downloaded Filters** (Settings > Friends, on by default), a filter you
+downloaded as a new one keeps following the friend's: when they change its icon, colours, crop, glow
+or category, yours changes too. A filter you already had by that name is never synced, and deleting a
+downloaded filter stops syncing it.
 Settings > Stats shows each friend's clips. You're at the top of the list too, showing your library
 the way your friends see it. A friend's clip cards show the length, size and date, then the filters;
 Settings > Friends > **Simple Friend Cards** keeps them to one short line, and **Show Filter Icons**

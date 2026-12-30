@@ -358,7 +358,16 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   read-only cards (thumbnail, title, length, filters), search, their filters menu (checkable =
   filter; right-click one -> **Download Filter**: name, icon copied to
   `~/.local/share/afterglow/filter_icons`, outline colour, crop shape/background, category; an
-  existing filter of that name only gets what it lacks). Card: Play (`FriendClipPlayer`: mpv with
+  existing filter of that name only gets what it lacks; also Color + Glow). "Download Filters…"
+  (menu bottom, not on your own profile) -> `DownloadFiltersDialog` (checkbox per filter, Select All /
+  Select None, "Download N") -> `friends.download_filters`. **Sync Downloaded Filters**
+  (`FriendsSettings.sync_downloaded_filters`, default True): `download_filter` records filters it
+  CREATED in `DATA_DIR/downloaded_filters.json` {friend_id: [names]} (only from this version on);
+  `sync_downloaded_filters(friends)` mirrors the friend's current look onto them
+  (`_apply_filter_look(mirror=True)`: icon bytes-compared then copied, outline, shape/bg, Color, Glow,
+  category; cleared fields cleared; writes only on a difference), forgets ones you deleted. Run from
+  FriendsPage.refresh (on change) and MainWindow._check_friends (20 s; when a friend's library.json or
+  filter pictures change). Test: tests/test_friend_filter_sync.py. Card: Play (`FriendClipPlayer`: mpv with
   their input overlay, toggleable), Copy, Open Location, Save to My Library (copy + overlay +
   their filters), Copy YouTube Link. Settings > Stats gets a "Friends" section (one row per friend;
   click = open their library).

@@ -159,6 +159,9 @@ class FriendsSettings:
     medal_scroll: bool = True        # Load as You Scroll: a page at a time, more as you scroll down
     # friends' clip cards: their filters' icons in a row under the title (gui/friends_page.py)
     show_filter_icons: bool = False
+    # Sync Downloaded Filters: a filter you downloaded from a friend (as a new
+    # filter) keeps following their copy -- icon, colours, crop, glow, category
+    sync_downloaded_filters: bool = True
 
 
 @dataclass

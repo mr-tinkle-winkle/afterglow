@@ -452,42 +452,174 @@ def has_friends(settings=None) -> bool:
 FILTER_ICONS_DIR = config_module.DATA_DIR / "filter_icons"
 
 
+DOWNLOADED_FILE = config_module.DATA_DIR / "downloaded_filters.json"
+
+
+def downloaded_filters() -> dict:
+    """{friend_id: [filter name, ...]}: filters downloaded from each friend as
+    NEW filters (Sync Downloaded Filters keeps these following the friend's)."""
+    data = _read_json(DOWNLOADED_FILE)
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): [str(n) for n in v] for k, v in data.items() if isinstance(v, list)}
+
+
+def _record_download(friend: Friend, name: str) -> None:
+    data = downloaded_filters()
+    names = data.setdefault(friend.id, [])
+    if name.lower() not in {n.lower() for n in names}:
+        names.append(name)
+        DOWNLOADED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _write_json(DOWNLOADED_FILE, data)
+
+
+def _same_bytes(src: Path, dst: Path) -> bool:
+    """Icons are small: compare their bytes (a picture re-saved within the
+    same second at the same size would fool size + mtime)."""
+    import filecmp
+    try:
+        return dst.is_file() and filecmp.cmp(src, dst, shallow=False)
+    except OSError:
+        return False
+
+
+def _friend_icon_dst(friend: Friend, src: Path) -> Path:
+    return FILTER_ICONS_DIR / f"{_slug(friend.id)}-{src.name}"
+
+
+def _apply_filter_look(friend: Friend, name: str, tag_id: int, info: dict, mirror: bool) -> bool:
+    """Write a friend's filter look onto your filter `tag_id`. mirror=False
+    (a filter you already had): only fills in what yours lacks. mirror=True
+    (a synced download): everything becomes theirs, cleared fields included.
+    Returns whether anything changed (nothing is written when it already matches)."""
+    from . import library
+    from .gui.filter_icons import parse_glow, glow_key
+    changed = False
+    # icon
+    mine = library.tag_icons().get(name) or ""
+    src = Path(info["icon_path"]) if info.get("icon_path") else None
+    if src is not None and src.is_file():
+        dst = _friend_icon_dst(friend, src)
+        if (mirror or not mine) and (mine != str(dst) or not _same_bytes(src, dst)):
+            FILTER_ICONS_DIR.mkdir(parents=True, exist_ok=True)
+            if not _same_bytes(src, dst):
+                shutil.copy2(src, dst)
+            if mine != str(dst):
+                library.set_tag_icon(tag_id, str(dst))
+            changed = True
+    elif mirror and mine:
+        library.set_tag_icon(tag_id, None)
+        changed = True
+    # outline colour
+    want = info.get("outline_color") or ""
+    have = library.tag_outline_colors().get(name, "")
+    if (want or mirror) and (mirror or not have) and want != have:
+        library.set_tag_outline_color(tag_id, want or None)
+        changed = True
+    # crop shape + background
+    want_shape, want_bg = info.get("shape") or "", info.get("background") or ""
+    have_shape, have_bg = library.tag_icon_styles().get(name, ("", ""))
+    styled = name in library.tag_icon_styles()
+    if mirror or (not styled and (want_shape or want_bg)):
+        if want_shape != (have_shape or ""):
+            library.set_tag_icon_shape(tag_id, want_shape or None)
+            changed = True
+        if want_bg != (have_bg or ""):
+            library.set_tag_icon_background(tag_id, want_bg or None)
+            changed = True
+    # Color
+    want = info.get("color") or ""
+    have = library.tag_icon_tints().get(name, "")
+    if (mirror or not have) and want != have and (want or mirror):
+        library.set_tag_icon_tint(tag_id, want or None)
+        changed = True
+    # Glow / Backglow
+    want_g = glow_key(info.get("glow") or "")
+    have_g = glow_key(library.tag_icon_glows().get(name, ""))
+    if (mirror or not have_g) and want_g != have_g and (want_g or mirror):
+        library.set_tag_icon_glow(tag_id, parse_glow(info.get("glow") or "") if want_g else None)
+        changed = True
+    # category
+    cat = (info.get("category") or "").strip()
+    cur_id = library.tag_category_ids().get(tag_id)
+    cur = dict(library.all_categories()).get(cur_id, "") if cur_id is not None else ""
+    if mirror and cat.lower() != cur.lower():
+        library.set_tag_category(tag_id, library.create_category(cat) if cat else None)
+        changed = True
+    elif not mirror and cat and cur_id is None:
+        library.set_tag_category(tag_id, library.create_category(cat))
+        changed = True
+    return changed
+
+
 def download_filter(friend: Friend, name: str) -> str:
     """A friend's filter into your library: same name, icon (copied to
-    ~/.local/share/afterglow/filter_icons), outline colour, crop shape and
-    category. A filter you already have by that name keeps everything of
-    yours and only gets what it doesn't have yet (an icon, a colour)."""
+    ~/.local/share/afterglow/filter_icons), outline colour, crop shape, Color,
+    Glow and category. A filter you already have by that name keeps everything
+    of yours and only gets what it doesn't have yet (an icon, a colour). A NEW
+    filter is remembered as downloaded from this friend, so Sync Downloaded
+    Filters keeps it following theirs."""
     from . import library
     info = friend.filters.get(name)
     if info is None:
         raise KeyError(name)
+    existed = name.lower() in {n.lower() for n in library.all_known_tags()}
     library.create_tag(name)
     tag_id = next((i for i, n in library.all_tags_with_ids() if n.lower() == name.lower()), None)
     if tag_id is None:
         return name
-    mine = library.tag_icons()
-    if info.get("icon_path") and not mine.get(name):
-        FILTER_ICONS_DIR.mkdir(parents=True, exist_ok=True)
-        src = Path(info["icon_path"])
-        dst = FILTER_ICONS_DIR / f"{_slug(friend.id)}-{src.name}"
-        shutil.copy2(src, dst)
-        library.set_tag_icon(tag_id, str(dst))
-    if info.get("outline_color") and name not in library.tag_outline_colors():
-        library.set_tag_outline_color(tag_id, info["outline_color"])
-    if (info.get("shape") or info.get("background")) and name not in library.tag_icon_styles():
-        if info.get("shape"):
-            library.set_tag_icon_shape(tag_id, info["shape"])
-        if info.get("background"):
-            library.set_tag_icon_background(tag_id, info["background"])
-    if info.get("color") and name not in library.tag_icon_tints():
-        library.set_tag_icon_tint(tag_id, info["color"])
-    if info.get("glow") and name not in library.tag_icon_glows():
-        from .gui.filter_icons import parse_glow
-        library.set_tag_icon_glow(tag_id, parse_glow(info["glow"]))
-    cat = (info.get("category") or "").strip()
-    if cat and library.tag_category_ids().get(tag_id) is None:
-        library.set_tag_category(tag_id, library.create_category(cat))
+    _apply_filter_look(friend, name, tag_id, info, mirror=False)
+    if not existed:
+        _record_download(friend, name)
     return name
+
+
+def download_filters(friend: Friend, names) -> list:
+    """Download Filters (several at once): the names downloaded."""
+    done = []
+    for name in names:
+        if name in friend.filters:
+            download_filter(friend, name)
+            done.append(name)
+    return done
+
+
+def sync_downloaded_filters(friends, settings=None) -> list:
+    """Sync Downloaded Filters: every filter downloaded from a friend (as a new
+    filter) takes that friend's current look. Returns the names that changed;
+    writes nothing when they already match. A filter the friend no longer has,
+    or that you deleted, is left alone."""
+    from . import library
+    s = settings or config_module.load_readonly()
+    if not getattr(s.friends, "sync_downloaded_filters", True):
+        return []
+    record = downloaded_filters()
+    if not record:
+        return []
+    ids = {n.lower(): (i, n) for i, n in library.all_tags_with_ids()}
+    changed, gone = [], False
+    for f in friends:
+        if getattr(f, "is_me", False) or f.id not in record:
+            continue
+        for name in list(record[f.id]):
+            info = f.filters.get(name)
+            mine = ids.get(name.lower())
+            if mine is None:
+                # you deleted it: forget it, so a filter you make later by
+                # that name is yours, not synced
+                record[f.id].remove(name)
+                gone = True
+                continue
+            if info is None:
+                continue
+            try:
+                if _apply_filter_look(f, mine[1], mine[0], info, mirror=True):
+                    changed.append(mine[1])
+            except Exception:  # noqa: BLE001 -- one bad filter shouldn't stop the rest
+                continue
+    if gone:
+        _write_json(DOWNLOADED_FILE, {k: v for k, v in record.items() if v})
+    return changed
 
 
 # ---------------------------------------------------------------- backup / restore
