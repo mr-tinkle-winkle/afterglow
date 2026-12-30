@@ -1473,6 +1473,17 @@ class VideoCard(QWidget):
         custom_thumb_ids = [v.id for v in target_videos if getattr(v, "custom_thumb", None)]
         reset_thumb_action = menu.addAction("Reset Thumbnail" + (f" ({len(custom_thumb_ids)})" if multi else "")) \
             if custom_thumb_ids else None
+        # Convert… (format + Replace / Make a Copy) and Quick Convert (Settings > General)
+        from .. import convert as _convert
+        _qc = config_module.load_readonly()
+        _qc_fmt = _convert.FORMATS.get(getattr(_qc, "quick_convert_format", "mkv"), "MKV")
+        _qc_copy = getattr(_qc, "quick_convert_mode", "replace") == "duplicate"
+        convertible = [v.id for v in target_videos if v.path and Path(v.path).is_file()]
+        convert_action = menu.addAction("Convert…" + (f" ({len(convertible)})" if multi else ""))
+        quick_convert_action = menu.addAction(f"Quick Convert to {_qc_fmt}" + (" (Copy)" if _qc_copy else "")
+                                              + (f" ({len(convertible)})" if multi else ""))
+        convert_action.setEnabled(bool(convertible))
+        quick_convert_action.setEnabled(bool(convertible))
         delete_action = menu.addAction(f"Delete{count_suffix}")
 
         self.context_menu_opened.emit()
@@ -1481,6 +1492,14 @@ class VideoCard(QWidget):
         self.context_menu_closed.emit()
         if chosen == filters_action:
             self._open_filters_panel(self, set(target_ids), at=global_pos)
+            return
+        if chosen in (convert_action, quick_convert_action):
+            from . import convert_dialog
+            done = self.tags_changed.emit     # just a Library refresh
+            if chosen == convert_action:
+                convert_dialog.convert_with_dialog(self, convertible, done)
+            else:
+                convert_dialog.quick_convert(self, convertible, done)
             return
         if chosen in folder_actions:
             library.move_to_folder(list(target_ids), folder_actions[chosen])

@@ -1058,6 +1058,8 @@ def scan_and_ingest_new_videos() -> list[Video]:
             continue
         if entry.stem.endswith(".orig"):
             continue  # a backup file (<name>.orig.<ext>), not a real clip
+        if entry.with_name(entry.name + ".converting").exists():
+            continue  # convert.py is handing this file to an existing clip (Replace)
         if entry.name.endswith(".trim_tmp" + entry.suffix):
             continue  # ffmpeg's in-progress trim output, not a real clip
         if _is_work_file(entry):

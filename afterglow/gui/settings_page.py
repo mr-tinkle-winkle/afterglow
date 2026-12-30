@@ -551,6 +551,27 @@ class SettingsPage(QWidget):
         advanced_sound_btn.clicked.connect(self._open_advanced_sound_dialog)
         form.addRow("", advanced_sound_btn)
 
+        # a clip card's Quick Convert (afterglow/convert.py)
+        from .. import convert as convert_mod
+        qc_row = QHBoxLayout()
+        self.quick_convert_format_combo = CustomComboBox()
+        for key, label in convert_mod.FORMATS.items():
+            self.quick_convert_format_combo.addItem(label, key)
+        i = self.quick_convert_format_combo.findData(getattr(self._settings, "quick_convert_format", "mkv"))
+        self.quick_convert_format_combo.setCurrentIndex(max(0, i))
+        self.quick_convert_mode_combo = CustomComboBox()
+        for key, label in convert_mod.MODES.items():
+            self.quick_convert_mode_combo.addItem(label, key)
+        i = self.quick_convert_mode_combo.findData(getattr(self._settings, "quick_convert_mode", "replace"))
+        self.quick_convert_mode_combo.setCurrentIndex(max(0, i))
+        self.quick_convert_format_combo.setToolTip("What a clip's right-click > Quick Convert converts it to")
+        self.quick_convert_mode_combo.setToolTip("Replace the Clip: the clip becomes the new file. "
+                                                 "Make a Copy: a converted copy is added to the Library.")
+        qc_row.addWidget(self.quick_convert_format_combo)
+        qc_row.addWidget(self.quick_convert_mode_combo)
+        qc_row.addStretch(1)
+        form.addRow("Quick Convert:", qc_row)
+
         return group
 
     # ------------------------------------------------------------ appearance group
@@ -1541,6 +1562,8 @@ class SettingsPage(QWidget):
             self.obs_wait_after_finish_spin.value()
         )
         self._settings.clips_dir = self.clips_dir_edit.text().strip()
+        self._settings.quick_convert_format = self.quick_convert_format_combo.currentData() or "mkv"
+        self._settings.quick_convert_mode = self.quick_convert_mode_combo.currentData() or "replace"
         self._settings.default_sound_path = self.default_sound_edit.text().strip()
         self._settings.advanced_sounds = dict(self._pending_advanced_sounds)
         self._settings.error_sounds = dict(self._pending_error_sounds)

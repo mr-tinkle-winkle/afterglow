@@ -112,6 +112,11 @@ Thumbnail** goes back to the first frame. The chosen thumbnail is also the one o
 **Edit Sidebar Buttons** (Settings > General > Appearance): drag the line between two sidebar buttons
 to resize them, drag a button onto another to swap them, double-click one to make it small or full size.
 
+Right-click a clip > **Convert…** to change it to MKV or MP4: choose the format and whether the clip
+itself is replaced (same filters, overlay and history) or a converted copy is added to the Library. The
+video and audio are copied, not re-encoded, so it takes seconds and loses nothing; only a stream the
+new format can't hold gets re-encoded (or, for subtitles in MP4, left out). **Quick Convert** does it in
+one click with Settings > General > Quick Convert (MKV, replace by default).
 Right-click a clip > **Open Location** shows its file in the desktop's file manager, selected (several
 selected clips: all of them).
 

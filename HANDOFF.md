@@ -51,6 +51,19 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
+### Convert to MKV / MP4 (newest)
+- `afterglow/convert.py`: `convert_file` remuxes (`-c copy`; MP4 maps only video/audio + faststart),
+  falls back to AAC audio, then a full H.264 re-encode. `convert_clip(id, fmt, "replace"|"duplicate")`:
+  writes `<name>.convert.render_tmp.<ext>` (scan skips render_tmp), then the real name; a
+  `<dst>.converting` marker makes `scan_and_ingest_new_videos` skip the new file until Replace has
+  `set_video_path` + moved the overlay sidecar + deleted the old file, or Copy has `add_video` + copied
+  tags/favourite/edited/sidecar. Replace to the same format = no-op.
+- `gui/convert_dialog.py`: `ConvertDialog` (format + Replace the Clip / Make a Copy, opens on the
+  Quick Convert defaults), `run` (thread + queued relay, Library status line, then a refresh),
+  `quick_convert` (`AppSettings.quick_convert_format` "mkv" / `quick_convert_mode` "replace", set in
+  Settings > General > Clip Capture > Quick Convert). Card menu: "Convert…" and "Quick Convert to MKV"
+  above Delete (multi-selection aware). Test: tests/test_convert.py.
+
 ### No freeze while the Library loads; Clip Folders; ink buttons; your own profile; friend-style cards (newest)
 - **Library loading freeze** (300 clips: one ~2.1 s stall when every card was shown at once) is gone;
   the stall detector now sees 50-90 ms steps (a few 150-230 ms while thumbnails are made). Causes and

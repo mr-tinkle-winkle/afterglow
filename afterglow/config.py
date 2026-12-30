@@ -462,6 +462,10 @@ class AppSettings:
     preview_input_overlay: bool = True
     # Quick Trim: the previewer skips the cut sections while playing (its "Skip Cuts" toggle)
     preview_skip_cuts: bool = True
+    # A clip card's "Quick Convert" (afterglow/convert.py): the format and
+    # whether the clip is replaced or a copy is made
+    quick_convert_format: str = "mkv"
+    quick_convert_mode: str = "replace"
     # Frame-rate cap for the input overlay's render (Settings > Input Overlay).
     # Puppetry draws every overlay frame itself, so the render time grows with
     # the frame count: a 120 fps clip at "match the clip" takes twice as long
