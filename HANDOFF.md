@@ -51,7 +51,21 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Combine Videos (newest)
+### AV1 / HEVC captures: keyframe copy instead of an H.264 re-encode (newest)
+- Found: the capture trim is `frame_perfect=True` -> smartcut, which only splices H.264. For an AV1
+  (or HEVC) replay buffer it raised Unsupported and `commit_trim` re-encoded the WHOLE clip with
+  libx264 CRF 17/18 -- slow, and bigger than OBS's AV1 (a 62 %-length trim of a test AV1 file came out
+  1.38x the raw file's size, as H.264).
+- Now `TrimRequest.keyframe_copy_fallback` (set by clips.trigger_clip only): a non-H.264 source is
+  stream-copied from the keyframe at/before the start (`_video_codec`, `_find_keyframe_at_or_before`)
+  when that is <= `copy_max_early` (1.25 s, inside DURATION_TOLERANCE_SECONDS) early -- same codec, no
+  size change, ~instant; the clip starts up to one keyframe interval (1 s with the automatic keyframe
+  interval) early; the input overlay re-renders for the real span (aligned to the clip's end).
+  Farther keyframes, and Save Trim with Frame Perfect, still re-encode exactly (H.264). Still
+  H.264-only: the Advanced Editor's export/smart export and Frame Perfect re-encodes.
+  Test: tests/test_av1_capture_trim.py.
+
+### Combine Videos
 - `afterglow/combine.py`: `combine_files` = concat demuxer `-c copy` when every clip's (video codec,
   size, fps, pix_fmt) + (audio codec, rate, channels) match (`can_copy`), else one filter_complex
   re-encode (scale+pad to the first's size, its fps, anullsrc for silent clips, H.264 CRF 16 + AAC).

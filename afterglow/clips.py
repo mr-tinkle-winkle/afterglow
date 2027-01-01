@@ -719,6 +719,9 @@ def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUT
                 # time from "OBS saved the file" to "clip in the library". CRF 17
                 # (was 18) makes up for ultrafast's simpler tools.
                 smart_preset="ultrafast", smart_crf=17,
+                # AV1 / HEVC recordings: keep OBS's encode (copy from the keyframe
+                # before the start) instead of a whole-clip H.264 re-encode
+                keyframe_copy_fallback=True,
             )
             # Straight into the clips folder (no extra copy when OBS's folder
             # is on another disk); the raw file is removed only once it's done.

@@ -90,6 +90,14 @@ class TrimRequest:
     # clip. None = use `preset` / 18.
     smart_preset: "str | None" = None
     smart_crf: "int | None" = None
+    # A source the smart cut can't splice (anything but H.264: AV1, HEVC...):
+    # copy from the keyframe at or before the start instead of re-encoding the
+    # whole clip as H.264 (which made AV1 captures bigger than the raw buffer,
+    # and slow). The clip starts up to one keyframe interval early (1 s with
+    # the automatic keyframe interval); only when that gap is longer than
+    # `copy_max_early` seconds does the full re-encode still happen.
+    keyframe_copy_fallback: bool = False
+    copy_max_early: float = 1.25   # inside clips.py's DURATION_TOLERANCE_SECONDS (1.5)
 
     def validate(self, duration: float) -> None:
         if self.start_sec < 0:
@@ -98,6 +106,15 @@ class TrimRequest:
             raise EditorError("End time must be after start time.")
         if self.end_sec > duration + 0.05:  # small tolerance for float/probe drift
             raise EditorError(f"End time {self.end_sec}s exceeds video duration {duration:.2f}s.")
+
+
+def _video_codec(video_path: Path) -> str:
+    try:
+        import av
+        with av.open(str(video_path)) as c:
+            return c.streams.video[0].codec_context.name or ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _find_keyframe_at_or_before(video_path: Path, target_sec: float) -> float:
@@ -198,6 +215,18 @@ def commit_trim(
     dest = Path(output_path) if output_path is not None else video_path
     tmp_output = dest.with_name(dest.stem + ".trim_tmp" + video_path.suffix)
     duration_arg = request.end_sec - request.start_sec
+
+    if request.frame_perfect and request.keyframe_copy_fallback and _video_codec(video_path) != "h264":
+        kf = _find_keyframe_at_or_before(video_path, request.start_sec)
+        if request.start_sec - kf <= request.copy_max_early:
+            cmd = ["ffmpeg", "-y", "-ss", f"{kf}", "-i", str(video_path),
+                   "-t", f"{request.end_sec - kf:.6f}", "-map", "0", "-c", "copy",
+                   "-avoid_negative_ts", "make_zero", str(tmp_output)]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode == 0 and tmp_output.exists():
+                tmp_output.replace(dest)
+                return backup_path
+            tmp_output.unlink(missing_ok=True)
 
     if request.frame_perfect:
         try:
