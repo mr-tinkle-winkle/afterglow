@@ -1828,10 +1828,16 @@ def _tag_color(vs, color: dict) -> None:
 
 
 def _new_video_stream(out, rate, width, height, crf, preset, threads=None):
-    vs = out.add_stream("libx264", rate=rate)
+    # OBS's codec (a software encoder of it: PyAV hands it plain frames) at
+    # OBS's bitrate / quality -- afterglow/encoders.py
+    from .. import encoders
+    name, opts, _codec = encoders.pyav_video(crf, preset)
+    vs = out.add_stream(name, rate=rate)
     vs.width, vs.height = width, height
     vs.pix_fmt = "yuv420p"
-    opts = {"crf": str(crf), "preset": preset}
+    opts = dict(opts)
+    if "b" in opts:
+        vs.bit_rate = int(opts.pop("b").rstrip("k")) * 1000
     if threads:
         opts["threads"] = str(threads)
     vs.options = opts

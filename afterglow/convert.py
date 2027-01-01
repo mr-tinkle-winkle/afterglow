@@ -2,7 +2,7 @@
 
 The streams are copied, not re-encoded (a remux: seconds, no quality loss).
 Only when the new container can't hold a stream as it is does the audio, then
-the video, get re-encoded (AAC / H.264), so a conversion always finishes.
+the video, get re-encoded (AAC / OBS's encoder, encoders.py), so a conversion always finishes.
 
 Two modes:
   replace   -- the clip itself becomes the new file (same Library entry, filters,
@@ -57,11 +57,14 @@ def convert_file(src, dst, fmt: str) -> str:
         ("remux", [*maps, "-c", "copy"]),
         ("audio", [*maps, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-c:s", "copy"] if fmt == "mkv"
          else [*maps, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k"]),
-        ("reencode", [*maps, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-                      "-c:a", "aac", "-b:a", "256k"]),
     ]
+    from . import encoders      # OBS's own encoder + rate control
+    enc = encoders.ffmpeg_video(16, "veryfast")
+    tries.append(("reencode", [*maps, *(["-vf", enc.vf] if enc.vf else []), *enc.args,
+                               "-c:a", "aac", "-b:a", "256k"]))
     for how, args in tries:
-        if _ffmpeg(["-i", src, *args, *out, dst]) and Path(dst).is_file() and Path(dst).stat().st_size > 0:
+        pre = enc.pre if how == "reencode" else []
+        if _ffmpeg([*pre, "-i", src, *args, *out, dst]) and Path(dst).is_file() and Path(dst).stat().st_size > 0:
             return how
         Path(dst).unlink(missing_ok=True)
     raise ConvertError(f"Couldn't convert {Path(src).name} to {FORMATS[fmt]}")

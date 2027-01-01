@@ -257,13 +257,15 @@ def commit_trim(
         # the file.
         keyframe_before = _find_keyframe_at_or_before(video_path, request.start_sec)
         residual = request.start_sec - keyframe_before
+        from . import encoders      # OBS's own encoder + rate control (Settings > Re-encode With)
+        enc = encoders.ffmpeg_video(18, request.preset)
         cmd = [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", *enc.pre,
             "-ss", f"{keyframe_before}",
             "-i", str(video_path),
             "-ss", f"{residual}",
             "-t", f"{duration_arg}",
-            "-c:v", "libx264", "-preset", request.preset, "-crf", "18",
+            *(["-vf", enc.vf] if enc.vf else []), *enc.args,
             "-c:a", "aac", "-b:a", "192k",
             str(tmp_output),
         ]

@@ -10,7 +10,8 @@ When every clip has the same video and audio format (codec, size, frame rate,
 pixel format, sample rate, channels -- e.g. clips from the same OBS setup) the
 streams are joined as they are: seconds, no quality loss. Otherwise everything
 is re-encoded to the first clip's size and frame rate (others are scaled to
-fit, with black bars), H.264 + AAC; a clip without sound gets silence.
+fit, with black bars) with OBS's encoder (encoders.py) + AAC; a clip without
+sound gets silence.
 
 The first clip's input overlay only covers its own part, so it's kept with
 the backup (Undo restores it) and removed from the combined clip.
@@ -108,13 +109,16 @@ def combine_files(paths: list, dst: Path) -> str:
             parts.append(f"[v{k}][a{k}]")
         else:
             parts.append(f"[v{k}]")
+    from . import encoders      # OBS's own encoder + rate control
+    enc = encoders.ffmpeg_video(16, "veryfast")
     fc.append("".join(parts) + f"concat=n={len(infos)}:v=1:a={1 if any_audio else 0}"
-              + ("[v][a]" if any_audio else "[v]"))
+              + ("[vc][a]" if any_audio else "[vc]"))
+    fc.append(f"[vc]{enc.vf}[v]" if enc.vf else "[vc]null[v]")
     out = ["-filter_complex", ";".join(fc), "-map", "[v]"]
     if any_audio:
         out += ["-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
-    out += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", *_muxer_args(dst), str(dst)]
-    if _run(args + out) and dst.is_file():
+    out += [*enc.args, *_muxer_args(dst), str(dst)]
+    if _run(enc.pre + args + out) and dst.is_file():
         return "reencode"
     dst.unlink(missing_ok=True)
     raise CombineError("Couldn't combine these clips")

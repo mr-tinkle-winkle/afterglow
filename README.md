@@ -112,6 +112,12 @@ Thumbnail** goes back to the first frame. The chosen thumbnail is also the one o
 **Edit Sidebar Buttons** (Settings > General > Appearance): drag the line between two sidebar buttons
 to resize them, drag a button onto another to swap them, double-click one to make it small or full size.
 
+Whenever afterglow has to re-encode video (a Frame Perfect trim, an Advanced Editor export, combining
+mixed clips, burning in the input overlay), it uses the same encoder and bitrate / quality OBS records
+with, read from OBS's profile -- an AV1 setup keeps its clips AV1 at OBS's size. If that encoder doesn't
+work outside OBS, the software encoder of the same codec is used. Settings > General > **Re-encode
+With** shows what that means on your machine, or switches to always-H.264. Captures from AV1 / HEVC
+recordings are cut by copying from the keyframe before the start (up to 1 s early), never re-encoded.
 Select several clips (Ctrl-click them in the order you want) and right-click > **Combine Videos** to
 join them end to end, in that order, into the first one. The first clip keeps its place in the Library,
 gets the others' filters, and its original goes to Edit Backups (Undo Edits brings it back); the others

@@ -466,6 +466,9 @@ class AppSettings:
     # whether the clip is replaced or a copy is made
     quick_convert_format: str = "mkv"
     quick_convert_mode: str = "replace"
+    # What afterglow re-encodes video with (afterglow/encoders.py): "obs" = the
+    # same encoder + rate control OBS records with, "x264" = always H.264
+    reencode_encoder: str = "obs"
     # Frame-rate cap for the input overlay's render (Settings > Input Overlay).
     # Puppetry draws every overlay frame itself, so the render time grows with
     # the frame count: a 120 fps clip at "match the clip" takes twice as long

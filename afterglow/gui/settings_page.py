@@ -572,6 +572,25 @@ class SettingsPage(QWidget):
         qc_row.addStretch(1)
         form.addRow("Quick Convert:", qc_row)
 
+        # what re-encodes use (afterglow/encoders.py)
+        enc_row = QHBoxLayout()
+        self.reencode_combo = CustomComboBox()
+        self.reencode_combo.addItem("Same as OBS", "obs")
+        self.reencode_combo.addItem("H.264 (x264)", "x264")
+        self.reencode_combo.setCurrentIndex(max(0, self.reencode_combo.findData(
+            getattr(self._settings, "reencode_encoder", "obs"))))
+        self.reencode_combo.setToolTip(
+            "When afterglow has to re-encode video (Frame Perfect trims, Advanced Editor exports, Combine "
+            "Videos, burned-in overlays...):\nSame as OBS: OBS's own encoder and bitrate / quality "
+            "(an AV1 setup keeps AV1 clips at OBS's size).\nH.264 (x264): always H.264.")
+        enc_row.addWidget(self.reencode_combo)
+        self.reencode_info = QLabel("")
+        self.reencode_info.setStyleSheet("opacity: 0.7;")
+        enc_row.addWidget(self.reencode_info, 1)
+        form.addRow("Re-encode With:", enc_row)
+        self.reencode_combo.currentIndexChanged.connect(lambda _i: self._describe_encoder())
+        QTimer.singleShot(0, self._describe_encoder)
+
         return group
 
     # ------------------------------------------------------------ appearance group
@@ -1534,6 +1553,35 @@ class SettingsPage(QWidget):
 
     # ------------------------------------------------------------ save
 
+    def _describe_encoder(self) -> None:
+        """Re-encode With's note (which encoder that means here), worked out
+        off the GUI thread (it test-encodes once)."""
+        import threading
+        from .. import encoders
+        mode = self.reencode_combo.currentData() or "obs"
+        self.reencode_info.setText("…")
+        result: list = []
+
+        class _S:
+            reencode_encoder = mode
+
+        def work():
+            try:
+                result.append(encoders.describe(_S()))
+            except Exception as e:  # noqa: BLE001
+                result.append(str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+        def poll():
+            if result:
+                try:
+                    self.reencode_info.setText(result[0])
+                except RuntimeError:
+                    pass
+            else:
+                QTimer.singleShot(150, poll)
+        QTimer.singleShot(150, poll)
+
     def _save(self, quiet: bool = False) -> None:
         self._autosave_timer.stop()
         self._ensure_all_built()
@@ -1564,6 +1612,7 @@ class SettingsPage(QWidget):
         self._settings.clips_dir = self.clips_dir_edit.text().strip()
         self._settings.quick_convert_format = self.quick_convert_format_combo.currentData() or "mkv"
         self._settings.quick_convert_mode = self.quick_convert_mode_combo.currentData() or "replace"
+        self._settings.reencode_encoder = self.reencode_combo.currentData() or "obs"
         self._settings.default_sound_path = self.default_sound_edit.text().strip()
         self._settings.advanced_sounds = dict(self._pending_advanced_sounds)
         self._settings.error_sounds = dict(self._pending_error_sounds)

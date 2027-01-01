@@ -51,7 +51,21 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### AV1 / HEVC captures: keyframe copy instead of an H.264 re-encode (newest)
+### Re-encodes use OBS's encoder (newest)
+- `afterglow/encoders.py`: `read_obs_encoder()` (OBS profile: Advanced = RecEncoder or the stream
+  encoder + its JSON rate control; Simple = SimpleOutput RecEncoder + VBitrate) -> codec (h264/hevc/av1)
+  + ffmpeg encoder (vaapi/nvenc/qsv/amf/software by id). `ffmpeg_video(crf, preset)` -> FfmpegVideo
+  (pre args e.g. `-vaapi_device`, `vf` e.g. `format=nv12,hwupload`, codec + OBS's rate control: CBR/VBR
+  bitrate or CQP/CRF value); each candidate test-encoded once (cached): OBS's encoder -> same-codec
+  software (libsvtav1 / libx265) -> libx264. `pyav_video()` = software encoder of OBS's codec for the
+  NLE renderer (`_new_video_stream`; bitrate -> `vs.bit_rate`). Used by: editor Frame Perfect
+  re-encode, combine re-encode, convert's last resort, overlay burn (`burn_command`), NLE full render.
+  Not: smartcut / smart export (H.264 splicing; only used on H.264 sources), speed proxies, thumbnails.
+  `AppSettings.reencode_encoder` "obs" (default) / "x264": Settings > General > Re-encode With (+ a
+  note saying what that resolves to, computed off-thread). Test: tests/test_obs_encoder.py (fake OBS
+  profile; VAAPI isn't in the sandbox, so its fallback to SVT-AV1 is what's exercised).
+
+### AV1 / HEVC captures: keyframe copy instead of an H.264 re-encode
 - Found: the capture trim is `frame_perfect=True` -> smartcut, which only splices H.264. For an AV1
   (or HEVC) replay buffer it raised Unsupported and `commit_trim` re-encoded the WHOLE clip with
   libx264 CRF 17/18 -- slow, and bigger than OBS's AV1 (a 62 %-length trim of a test AV1 file came out
@@ -61,8 +75,8 @@ Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix
   when that is <= `copy_max_early` (1.25 s, inside DURATION_TOLERANCE_SECONDS) early -- same codec, no
   size change, ~instant; the clip starts up to one keyframe interval (1 s with the automatic keyframe
   interval) early; the input overlay re-renders for the real span (aligned to the clip's end).
-  Farther keyframes, and Save Trim with Frame Perfect, still re-encode exactly (H.264). Still
-  H.264-only: the Advanced Editor's export/smart export and Frame Perfect re-encodes.
+  Farther keyframes, and Save Trim with Frame Perfect, still re-encode exactly (with OBS's encoder,
+  see above).
   Test: tests/test_av1_capture_trim.py.
 
 ### Combine Videos

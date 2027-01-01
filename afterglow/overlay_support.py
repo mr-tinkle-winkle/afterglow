@@ -571,11 +571,14 @@ def burn_command(clip, dst, sidecar: "dict | None" = None, mp4: bool = False) ->
     files, graph = preview_graph(sidecar, w, h, True, video_color(clip))
     graph = re.sub(r"\[vid(\d+)\]", lambda m: f"[{int(m.group(1)) - 1}:v]", graph)
     graph = graph.replace("[vo]", "[vout]")
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-nostdin", "-i", str(clip)]
+    from . import encoders      # OBS's own encoder + rate control
+    enc = encoders.ffmpeg_video(18, "veryfast")
+    if enc.vf:
+        graph = graph.replace("[vout]", "[vpre]") + f";[vpre]{enc.vf}[vout]"
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-nostdin", *enc.pre, "-i", str(clip)]
     for f in files:
         cmd += ["-i", f]
-    cmd += ["-filter_complex", graph, "-map", "[vout]", "-map", "0:a?",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    cmd += ["-filter_complex", graph, "-map", "[vout]", "-map", "0:a?", *enc.args]
     acodec = _audio_codec(clip)
     if acodec is None:
         pass
