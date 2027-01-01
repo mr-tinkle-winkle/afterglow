@@ -51,7 +51,17 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Re-encode Library; GUI crash log; convert leftovers (newest)
+### Smaller File (Convert) + Re-encode Library shrinks (newest)
+- `encoders.ffmpeg_video(max_bitrate_k=)`: OBS's encoder at min(OBS bitrate, cap), bitrate rate
+  control even if OBS uses CQP (x264 fallback: CRF 23 + maxrate). `encoders.video_bitrate_k(path)`
+  (format bitrate minus audio), `SHRINK = 0.6`.
+- Convert dialog "Smaller File (re-encode)" (off by default) -> `convert_clip(..., smaller=True)`:
+  video re-encoded at <= 60 % of the source's bitrate, audio copied (aac if the format can't), kept
+  only if smaller (else ConvertError "wouldn't make it smaller"); same format + replace swaps the file
+  in place (same name). Re-encode Library: every clip whose codec isn't OBS's (not just H.264), same
+  cap, a result that isn't smaller is discarded.
+
+### Re-encode Library; GUI crash log; convert leftovers
 - `afterglow/reencode_library.py`: `candidates()` = (OBS's codec, H.264 clips) -- empty unless
   "Same as OBS" resolves to a non-H.264 codec and H.264 clips exist (ffprobe per clip).
   `reencode_clip` re-encodes the video in place with `encoders.ffmpeg_video()` (audio copied) via

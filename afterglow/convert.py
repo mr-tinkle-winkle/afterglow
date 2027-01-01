@@ -40,9 +40,11 @@ def _ffmpeg(args: list) -> bool:
     return r.returncode == 0
 
 
-def convert_file(src, dst, fmt: str) -> str:
+def convert_file(src, dst, fmt: str, smaller: bool = False) -> str:
     """src -> dst in `fmt`. Returns how: "remux", "audio" (audio re-encoded) or
-    "reencode" (everything re-encoded). Raises ConvertError if all fail."""
+    "reencode" (everything re-encoded). Raises ConvertError if all fail.
+    smaller: re-encode the video with OBS's encoder at OBS's bitrate, but at
+    most encoders.SHRINK x the source's (audio copied when the format can)."""
     fmt = fmt.lower()
     if fmt not in FORMATS:
         raise ConvertError(f"Unknown format: {fmt}")
@@ -53,12 +55,23 @@ def convert_file(src, dst, fmt: str) -> str:
         out = ["-movflags", "+faststart", *out]
     else:
         maps = ["-map", "0"]
+    from . import encoders      # OBS's own encoder + rate control
+    if smaller:
+        cap = int(encoders.video_bitrate_k(src) * encoders.SHRINK)
+        enc = encoders.ffmpeg_video(18, "veryfast", max_bitrate_k=cap if cap > 0 else 0)
+        vf = ["-vf", enc.vf] if enc.vf else []
+        for how, audio in (("reencode", ["-c:a", "copy"]), ("reencode", ["-c:a", "aac", "-b:a", "256k"])):
+            sub = ["-c:s", "copy"] if fmt == "mkv" else []
+            if _ffmpeg([*enc.pre, "-i", src, *maps, *vf, *enc.args, *audio, *sub, *out, dst]) \
+                    and Path(dst).is_file() and Path(dst).stat().st_size > 0:
+                return how
+            Path(dst).unlink(missing_ok=True)
+        raise ConvertError(f"Couldn't re-encode {Path(src).name}")
     tries = [
         ("remux", [*maps, "-c", "copy"]),
         ("audio", [*maps, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-c:s", "copy"] if fmt == "mkv"
          else [*maps, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k"]),
     ]
-    from . import encoders      # OBS's own encoder + rate control
     enc = encoders.ffmpeg_video(16, "veryfast")
     tries.append(("reencode", [*maps, *(["-vf", enc.vf] if enc.vf else []), *enc.args,
                                "-c:a", "aac", "-b:a", "256k"]))
@@ -79,19 +92,21 @@ def _target(src: Path, fmt: str, duplicate: bool) -> Path:
     return dst
 
 
-def convert_clip(video_id: int, fmt: str, mode: str = "replace") -> "library.Video":
+def convert_clip(video_id: int, fmt: str, mode: str = "replace", smaller: bool = False) -> "library.Video":
     """Convert one Library clip (see the module docstring). Returns the clip
     that holds the result (the same one for replace, the new one for duplicate).
-    Replacing a clip that's already `fmt` does nothing."""
+    Replacing a clip that's already `fmt` does nothing -- unless `smaller`
+    (Smaller File: re-encoded, kept only if it really is smaller)."""
     fmt = fmt.lower()
     v = library.get_video(video_id)
     src = Path(v.path)
     if not src.is_file():
         raise ConvertError(f"{v.title}: the file is missing")
     duplicate = mode == "duplicate"
-    if not duplicate and src.suffix.lower() == f".{fmt}":
+    same = src.suffix.lower() == f".{fmt}"
+    if not duplicate and same and not smaller:
         return v
-    dst = _target(src, fmt, duplicate)
+    dst = src if (same and not duplicate) else _target(src, fmt, duplicate)
     # a name the Library scan skips while it's being written
     tmp = dst.with_name(f"{dst.stem}.convert.render_tmp{dst.suffix}")
     # until the new file is handed to its clip (Replace) or added as one (Copy),
@@ -100,7 +115,16 @@ def convert_clip(video_id: int, fmt: str, mode: str = "replace") -> "library.Vid
     marker.touch()
     try:
         try:
-            convert_file(src, tmp, fmt)
+            convert_file(src, tmp, fmt, smaller=smaller)
+            if smaller and tmp.stat().st_size >= src.stat().st_size:
+                raise ConvertError(f"{v.title}: re-encoding wouldn't make it smaller (kept as it is)")
+            if dst == src:                          # same file, smaller: swap in place
+                try:
+                    shutil.copystat(src, tmp)
+                except OSError:
+                    pass
+                os.replace(tmp, src)
+                return library.get_video(v.id)
             os.replace(tmp, dst)
         finally:
             tmp.unlink(missing_ok=True)
@@ -130,12 +154,12 @@ def _finish(v, src: Path, dst: Path, duplicate: bool) -> "library.Video":
     return library.get_video(v.id)
 
 
-def convert_clips(video_ids, fmt: str, mode: str = "replace") -> tuple:
+def convert_clips(video_ids, fmt: str, mode: str = "replace", smaller: bool = False) -> tuple:
     """Several clips: (converted Videos, [(title, error), ...])."""
     done, failed = [], []
     for vid in video_ids:
         try:
-            done.append(convert_clip(vid, fmt, mode))
+            done.append(convert_clip(vid, fmt, mode, smaller))
         except Exception as e:  # noqa: BLE001 -- keep going with the rest
             try:
                 title = library.get_video(vid).title

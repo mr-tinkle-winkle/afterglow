@@ -616,7 +616,7 @@ class SettingsPage(QWidget):
 
     def _build_reencode_library_group(self):
         """Settings > Advanced > Re-encode Library (afterglow/reencode_library.py):
-        only shown when OBS's codec isn't H.264 and the Library has H.264 clips
+        only shown when OBS's codec isn't H.264 and the Library has clips in another codec
         (worked out off the GUI thread when the page opens)."""
         from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QLabel
         from .. import reencode_library as rl
@@ -672,9 +672,10 @@ class SettingsPage(QWidget):
                 name = rl.CODEC_NAMES.get(target, target.upper())
                 size = sum(s for _i, _p, s in found)
                 self.reencode_lib_note.setText(
-                    f"{len(found)} clip{'s are' if len(found) != 1 else ' is'} H.264 ({size / 1e9:.1f} GB), but OBS "
-                    f"records {name}. Re-encoding turns them into {name} with OBS's encoder and bitrate, in "
-                    f"place (same filters, overlays and dates). It runs in the background and can take a while.")
+                    f"{len(found)} clip{'s aren' if len(found) != 1 else ' isn'}'t {name} ({size / 1e9:.1f} GB), but OBS "
+                    f"records {name}. Re-encoding turns them into {name} with OBS's encoder, smaller (OBS's bitrate, "
+                    f"at most 60 % of each clip's own; a clip that wouldn't shrink is left alone), in place (same "
+                    f"filters, overlays and dates). It runs in the background and can take a while.")
                 self.reencode_lib_btn.setText(f"Re-encode {len(found)} Clip{'s' if len(found) != 1 else ''} to {name}…")
                 self.reencode_lib_btn.setEnabled(True)
                 self._reencode_group.show()
@@ -690,7 +691,7 @@ class SettingsPage(QWidget):
         target, found = self._reencode_found
         name = rl.CODEC_NAMES.get(target, target.upper())
         if not ask_confirm(self, "Re-encode Library",
-                           f"Re-encode {len(found)} H.264 clip{'s' if len(found) != 1 else ''} to {name}?\n\n"
+                           f"Re-encode {len(found)} clip{'s' if len(found) != 1 else ''} to {name}?\n\n"
                            "Each clip's file is replaced (a re-encode can't be undone); a clip whose result "
                            "doesn't check out keeps its original. You can stop at any time.",
                            "Re-encode", danger=True):
@@ -712,7 +713,7 @@ class SettingsPage(QWidget):
                 if job.cancel.is_set():
                     msg += " Stopped."
                 if job.failed:
-                    msg += f" {len(job.failed)} kept their original (the result didn't check out)."
+                    msg += f" {len(job.failed)} kept their original (it wouldn't get smaller, or the result didn't check out)."
                 self.reencode_lib_note.setText(msg)
                 rl.JOB = None
                 QTimer.singleShot(4000, self._scan_reencode_candidates)   # anything left?

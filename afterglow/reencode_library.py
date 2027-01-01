@@ -1,9 +1,11 @@
-"""Settings > Advanced > Re-encode Library: turn the Library's H.264 clips into
-OBS's codec (afterglow/encoders.py) -- for clips made while afterglow still
-re-encoded everything as H.264, when OBS records AV1 / HEVC.
+"""Settings > Advanced > Re-encode Library: turn the Library's clips that aren't
+in OBS's codec (H.264 ones made while afterglow re-encoded everything as H.264,
+old MPEG-4 / AVI imports...) into OBS's codec (afterglow/encoders.py), smaller.
 
 Only offered when it applies: OBS's codec isn't H.264 ("Same as OBS" is on)
-and there are H.264 clips. Each clip is replaced in place (same Library
+and some clips use another codec. The bitrate is OBS's, but at most 60 % of
+the clip's own (encoders.SHRINK), and a result that isn't smaller is thrown
+away. Each clip is replaced in place (same Library
 entry, filters, overlay, date); the new file must come out the same length
 or the original is kept. Audio and other streams are copied. Edit Backups
 are left as they are.
@@ -47,7 +49,8 @@ def candidates(settings=None) -> tuple:
         p = Path(v.path) if v.path else None
         if p is None or getattr(v, "local_deleted", False) or not p.is_file():
             continue
-        if video_codec(p) == "h264":
+        c = video_codec(p)
+        if c and c != target:
             try:
                 out.append((v.id, str(p), p.stat().st_size))
             except OSError:
@@ -69,9 +72,12 @@ def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> boo
     was skipped (not H.264 any more, cancelled, or the result didn't check out)."""
     v = library.get_video(video_id)
     src = Path(v.path)
-    if not src.is_file() or video_codec(src) != "h264":
+    target = target_codec()
+    if not src.is_file() or not target or video_codec(src) == target:
         return False
-    enc = encoders.ffmpeg_video()
+    # OBS's bitrate, but never more than SHRINK x the clip's own: always smaller
+    cap = int(encoders.video_bitrate_k(src) * encoders.SHRINK)
+    enc = encoders.ffmpeg_video(max_bitrate_k=cap if cap > 0 else 0)
     tmp = src.with_name(src.stem + ".trim_tmp" + src.suffix)      # skipped by the Library scan
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostdin", *enc.pre, "-i", str(src),
            "-map", "0:v:0", "-map", "0:a?", *(["-vf", enc.vf] if enc.vf else []), *enc.args, "-c:a", "copy"]
@@ -89,6 +95,8 @@ def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> boo
             return False
         if abs(_duration(tmp) - _duration(src)) > 0.25:
             return False                              # something's off: keep the original
+        if tmp.stat().st_size >= src.stat().st_size:
+            return False                              # not smaller: keep the original
         try:
             shutil.copystat(src, tmp)                 # keep the clip's date
         except OSError:

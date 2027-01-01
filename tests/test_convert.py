@@ -89,12 +89,33 @@ check(how == "remux" and streams(Path(HOME) / "subs_out.mp4") == [("video", "h26
 how = convert.convert_file(mk, Path(HOME) / "subs_out.mkv", "mkv")
 check(("subtitle", "subrip") in streams(Path(HOME) / "subs_out.mkv"), "...MKV keeps every stream")
 
+# ---- Smaller File: re-encoded in place, only kept when smaller
+big = CLIPS / "huge old.mkv"
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=3",
+                "-f", "lavfi", "-i", "sine=d=3", "-c:v", "mpeg4", "-q:v", "1", "-c:a", "libmp3lame", "-shortest", str(big)],
+               check=True)
+library.scan_and_ingest_new_videos()
+hv = next(x for x in library.list_videos() if x.title == "huge old")
+before_size = big.stat().st_size
+r = convert.convert_clip(hv.id, "mkv", "replace", smaller=True)
+check(r.id == hv.id and r.path == str(big) and big.stat().st_size < before_size * 0.7,
+      f"Smaller File: same clip, same name, much smaller ({before_size} -> {big.stat().st_size})")
+check(streams(big)[1][1] != "mpeg4" and ("audio", "mp3") in streams(big), f"...video re-encoded, audio copied ({streams(big)})")
+small_size = big.stat().st_size
+try:
+    convert.convert_clip(hv.id, "mkv", "replace", smaller=True)
+    shrank_again = True
+except convert.ConvertError as e:
+    shrank_again = "smaller" in str(e)
+check(big.stat().st_size <= small_size and shrank_again, "a clip that won't get smaller is left as it is (or shrinks a bit more)")
+
 # ---- the dialog + Quick Convert (background)
 from afterglow.gui.convert_dialog import ConvertDialog, quick_convert, run
 d = ConvertDialog(2)
 check(d.choice() == ("mkv", "replace"), "Convert… opens on the Quick Convert defaults")
 d.format_combo.setCurrentIndex(d.format_combo.findData("mp4")); d.mode_combo.setCurrentIndex(d.mode_combo.findData("duplicate"))
 check(d.choice() == ("mp4", "duplicate"), "...and both can be changed")
+check(not d.smaller(), "Smaller File is off by default")
 flag = []
 quick_convert(None, [c.id], lambda: flag.append(1))
 end = time.time() + 20

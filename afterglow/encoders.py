@@ -207,9 +207,21 @@ def _mode(settings=None) -> str:
     return getattr(s, "reencode_encoder", "obs") or "obs"
 
 
-def ffmpeg_video(crf: int = 18, preset: str = "veryfast", settings=None) -> FfmpegVideo:
-    """The encoder for an ffmpeg re-encode (see the module docstring)."""
+def ffmpeg_video(crf: int = 18, preset: str = "veryfast", settings=None,
+                 max_bitrate_k: int = 0) -> FfmpegVideo:
+    """The encoder for an ffmpeg re-encode (see the module docstring).
+    max_bitrate_k (a "make it smaller" re-encode): OBS's bitrate, but never
+    above this -- bitrate rate control even when OBS uses CQP."""
     obs = read_obs_encoder() if _mode(settings) == "obs" else None
+    if max_bitrate_k > 0:
+        if obs is not None:
+            import dataclasses
+            obs = dataclasses.replace(obs, bitrate_k=min(obs.bitrate_k or max_bitrate_k, max_bitrate_k),
+                                      cqp=0, rate_control="VBR")
+        else:
+            v = _build("libx264", "h264", None, 23, preset)
+            v.args += ["-maxrate", f"{max_bitrate_k}k", "-bufsize", f"{2 * max_bitrate_k}k"]
+            return v
     tries = []
     if obs is not None:
         tries.append(_build(obs.ffmpeg, obs.codec, obs, crf, preset))
@@ -248,6 +260,23 @@ def pyav_video(crf: int = 18, preset: str = "veryfast", settings=None) -> tuple:
                     opts["crf"] = str(quality or crf + 4)
             return name, opts, obs.codec
     return "libx264", {"crf": str(crf), "preset": preset}, "h264"
+
+
+def video_bitrate_k(path) -> int:
+    """A file's video bitrate (kbps), estimated from its size and length
+    minus the audio; 0 if unknown."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration,bit_rate:stream=codec_type,bit_rate",
+                            "-of", "json", str(path)], capture_output=True, text=True, timeout=20)
+        data = json.loads(r.stdout or "{}")
+        total = int(data.get("format", {}).get("bit_rate") or 0)
+        audio = sum(int(s.get("bit_rate") or 160_000) for s in data.get("streams", []) if s.get("codec_type") == "audio")
+        return max(0, (total - audio) // 1000)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+
+
+SHRINK = 0.6    # a "smaller" re-encode aims at this share of the source's bitrate, at most
 
 
 def describe(settings=None) -> str:

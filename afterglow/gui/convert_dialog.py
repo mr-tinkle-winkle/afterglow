@@ -34,14 +34,23 @@ class ConvertDialog(ThemedDialog):
                                    "history).\nMake a Copy: a converted copy is added to the Library next to it.")
         form.addRow(self.label("Result:"), self.mode_combo)
         self.lay.addLayout(form)
-        self.lay.addWidget(self.label("The video and audio are copied, not re-encoded (fast, no quality "
-                                      "loss) unless the format can't hold them.", dim=True))
+        from .custom_checkbox import CustomCheckBox
+        self.smaller_check = CustomCheckBox("Smaller File (re-encode)")
+        self.smaller_check.setToolTip("Re-encode the video with OBS's encoder (Settings > Re-encode With) at OBS's "
+                                      "bitrate, at most 60 % of the clip's own -- slower, a little quality lost.\n"
+                                      "A clip that wouldn't get smaller is left as it is.")
+        self.lay.addWidget(self.smaller_check)
+        self.lay.addWidget(self.label("Without Smaller File, the video and audio are copied, not re-encoded "
+                                      "(fast, no quality loss; about the same size).", dim=True))
         row, _ok = self.button_row("Convert")
         self.lay.addLayout(row)
         self.setMinimumWidth(380)
 
     def choice(self) -> tuple:
         return self.format_combo.currentData(), self.mode_combo.currentData()
+
+    def smaller(self) -> bool:
+        return self.smaller_check.isChecked()
 
 
 class _Relay(QObject):
@@ -57,7 +66,7 @@ def _library_page(w: QWidget):
     return w   # (a QPointer isn't needed: finished() guards every use with RuntimeError)
 
 
-def run(widget: QWidget, video_ids, fmt: str, mode: str, on_done=None) -> None:
+def run(widget: QWidget, video_ids, fmt: str, mode: str, on_done=None, smaller: bool = False) -> None:
     """Convert in the background; `on_done()` runs on the GUI thread after."""
     ids = list(video_ids)
     if not ids:
@@ -65,7 +74,8 @@ def run(widget: QWidget, video_ids, fmt: str, mode: str, on_done=None) -> None:
     page = _library_page(widget)
     label = convert_mod.FORMATS.get(fmt, fmt.upper())
     if page is not None:
-        page.show_status_message(f"Converting {len(ids)} clip{'s' if len(ids) != 1 else ''} to {label}…")
+        page.show_status_message(f"{'Re-encoding' if smaller else 'Converting'} {len(ids)} clip"
+                                 f"{'s' if len(ids) != 1 else ''} to {label}{' (smaller)' if smaller else ''}…")
     relay = _Relay(QApplication.instance())
     _running.append(relay)
 
@@ -93,7 +103,7 @@ def run(widget: QWidget, video_ids, fmt: str, mode: str, on_done=None) -> None:
     relay.finished.connect(finished, Qt.QueuedConnection)
 
     def work():
-        done, failed = convert_mod.convert_clips(ids, fmt, mode)
+        done, failed = convert_mod.convert_clips(ids, fmt, mode, smaller)
         relay.finished.emit(done, failed)
 
     threading.Thread(target=work, daemon=True, name="afterglow-convert").start()
@@ -113,4 +123,4 @@ def convert_with_dialog(widget: QWidget, video_ids, on_done=None) -> None:
     if dlg.exec() != ThemedDialog.Accepted:
         return
     fmt, mode = dlg.choice()
-    run(widget, ids, fmt, mode, on_done)
+    run(widget, ids, fmt, mode, on_done, smaller=dlg.smaller())
