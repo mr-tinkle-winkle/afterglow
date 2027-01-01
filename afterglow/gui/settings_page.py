@@ -652,6 +652,12 @@ class SettingsPage(QWidget):
         self.compact_stop.clicked.connect(lambda: oc.JOB and oc.JOB.cancel.set())
         self.compact_stop.hide()
         crow.addWidget(self.compact_stop)
+        self.compact_skip = CustomButton("Skip This Clip")
+        self.compact_skip.setProperty("_ag_no_autosave", True)
+        self.compact_skip.setToolTip("Give up on the overlay it's on (it stays as it was) and go on with the next")
+        self.compact_skip.clicked.connect(lambda: oc.JOB and oc.JOB.skip.set())
+        self.compact_skip.hide()
+        crow.addWidget(self.compact_skip)
         crow.addStretch(1)
         lay.addLayout(crow)
         self._compact_found = None
@@ -703,14 +709,18 @@ class SettingsPage(QWidget):
                 return
             if job.finished:
                 self.compact_stop.hide()
+                self.compact_skip.hide()
                 self.compact_btn.show()
-                self.compact_note.setText(f"Compacted {job.done} of {len(job.pieces)} pieces, "
-                                          f"{job.saved / 1e6:.0f} MB freed." + (" Stopped." if job.cancel.is_set() else ""))
+                self.compact_note.setText(f"Compacted {job.done - job.skipped} of {len(job.pieces)} pieces, "
+                                          f"{job.saved / 1e6:.0f} MB freed."
+                                          + (f" {job.skipped} skipped." if job.skipped else "")
+                                          + (" Stopped." if job.cancel.is_set() else ""))
                 oc.JOB = None
                 QTimer.singleShot(4000, self._scan_compact)
                 return
             self.compact_btn.hide()
             self.compact_stop.show()
+            self.compact_skip.show()
             self.compact_note.setText(f"Compacting {job.done + 1} of {len(job.pieces)} ({job.current})… "
                                       f"{job.saved / 1e6:.0f} MB freed so far")
         except RuntimeError:
@@ -738,6 +748,12 @@ class SettingsPage(QWidget):
         self.reencode_lib_cancel.clicked.connect(lambda: rl.JOB and rl.JOB.cancel.set())
         self.reencode_lib_cancel.hide()
         row.addWidget(self.reencode_lib_cancel)
+        self.reencode_lib_skip = CustomButton("Skip This Clip")
+        self.reencode_lib_skip.setProperty("_ag_no_autosave", True)
+        self.reencode_lib_skip.setToolTip("Give up on the clip it's on (it keeps its original) and go on with the next")
+        self.reencode_lib_skip.clicked.connect(lambda: rl.JOB and rl.JOB.skip.set())
+        self.reencode_lib_skip.hide()
+        row.addWidget(self.reencode_lib_skip)
         row.addStretch(1)
         lay.addLayout(row)
         group.hide()
@@ -820,8 +836,11 @@ class SettingsPage(QWidget):
             total = len(job.ids)
             if job.finished:
                 self.reencode_lib_cancel.hide()
+                self.reencode_lib_skip.hide()
                 self.reencode_lib_btn.show()
                 msg = f"Re-encoded {job.done} of {total} clips."
+                if job.skipped:
+                    msg += f" {job.skipped} skipped."
                 if job.cancel.is_set():
                     msg += " Stopped."
                 if job.failed:
@@ -832,7 +851,9 @@ class SettingsPage(QWidget):
                 return
             self.reencode_lib_btn.hide()
             self.reencode_lib_cancel.show()
-            self.reencode_lib_note.setText(f"Re-encoding {job.done + len(job.failed) + 1} of {total}: {job.current}…")
+            self.reencode_lib_skip.show()
+            self.reencode_lib_note.setText(f"Re-encoding {job.done + len(job.failed) + job.skipped + 1} of {total}: "
+                                           f"{job.current}…")
         except RuntimeError:
             return                                   # the page went away; the job carries on
         QTimer.singleShot(500, self._watch_reencode)

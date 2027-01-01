@@ -82,6 +82,26 @@ rl._duration = lambda p: 99.0 if "trim_tmp" in str(p) else rl._duration_orig(p)
 check(rl.reencode_clip(k.id) is False and rl.video_codec(k.path) == "h264", "a wrong-length result: the original stays")
 
 rl._duration = rl._duration_orig
+# Skip on Re-encode Library
+import afterglow.encoders as enc_mod
+for name in ("slow", "next"):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r=30:d={20 if name == 'slow' else 1}",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(CLIPS / f"{name}.mp4")], check=True, capture_output=True)
+library.scan_and_ingest_new_videos()
+vs = {x.title: x for x in library.list_videos()}
+real = enc_mod.ffmpeg_video
+def slow_enc(*a, **k):
+    v = real(*a, **k); v.vf = (v.vf + "," if v.vf else "") + "realtime"; return v
+rl.encoders.ffmpeg_video = slow_enc
+job = rl.Job([vs["slow"].id, vs["next"].id]).start()
+time.sleep(2.0)
+job.skip.set()
+job.thread.join(30)
+rl.encoders.ffmpeg_video = real
+check(job.finished and job.skipped == 1 and rl.video_codec(vs["slow"].path) == "h264",
+      f"Skip: the stuck clip keeps its original ({job.skipped} skipped)")
+check(rl.video_codec(vs["next"].path) == "av1" and job.done == 1, "...and the next clip is re-encoded")
+check(hasattr(page, "reencode_lib_skip"), "Settings has the Skip button")
 # Re-encode With: H.264 (x264) -> back to H.264 (bigger allowed)
 s = config.load(); s.reencode_encoder = "x264"; config.save(s)
 target, found = rl.candidates()

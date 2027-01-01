@@ -90,6 +90,24 @@ while time.time() < end and oc.JOB is not None:
 check(not oc.needs_compacting(side / "keys.mov") and oc.frames_hash(side / "keys.mov") == h,
       f"the button compacts it, losslessly ({page.compact_note.text()})")
 
+# Skip: a piece that takes forever is given up on (stays as it was), the next one is done
+slow, fast = d / "slow.mov", d / "fast.mov"
+make_piece(slow, secs=20); make_piece(fast, secs=2)
+slow_size = slow.stat().st_size
+real_args = oc.encode_args
+oc.encode_args = lambda: ["-vf", "realtime", *real_args()]      # 20 s of piece = 20 s of encoding
+job = oc.Job([slow, fast]).start()
+time.sleep(1.5)
+check(not job.finished and job.current, "the job is stuck on the slow piece")
+job.skip.set()
+job.thread.join(15)
+oc.encode_args = real_args
+check(job.finished and job.skipped == 1 and job.done == 2, f"Skip: the stuck piece is skipped, the job goes on ({job.skipped}, {job.done})")
+check(slow.stat().st_size == slow_size and oc.needs_compacting(slow), "...the skipped piece is left as it was")
+check(not oc.needs_compacting(fast), "...and the next one is compacted")
+check(not list(d.glob(".*compact*")), "no temp files left")
+check(hasattr(page, "compact_skip"), "Settings has the Skip button")
+
 # Tidy: a backup + the 3 s piece on a 2 s clip
 backup = CLIPS / "c.orig.mp4"; shutil.copy(clip, backup)
 library.record_advanced_edit(v.id, str(backup))

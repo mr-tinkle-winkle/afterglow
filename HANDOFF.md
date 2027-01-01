@@ -51,7 +51,14 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Compact input overlays; Tidy Old Clips (newest)
+### Skip This Clip (newest)
+- Compact Input Overlays and Re-encode Library: a "Skip This Clip" button beside Stop. `Job.skip`
+  (Event, cleared per item): overlay_compact runs ffmpeg through `_run(cmd, stop)` (Popen, killed
+  when an Event is set -> `Stopped`), so the encode AND the hash checks can be cut short; the piece /
+  clip keeps its original, `skipped` is counted and shown. Tests: end of test_overlay_compact.py,
+  test_reencode_library.py (a `-vf realtime`-slowed encode).
+
+### Compact input overlays; Tidy Old Clips
 - `afterglow/overlay_compact.py`: Puppetry writes pieces as all-intra qtrle ARGB; qtrle only
   compresses BETWEEN frames, so `compact_piece` re-encodes the same codec with `-g 60` (PIECE_GOP),
   checks a framemd5 hash of every RGBA frame + timestamps matches before replacing. Measured: a 20 s

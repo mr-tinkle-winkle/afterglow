@@ -71,7 +71,8 @@ def _duration(path) -> float:
         return 0.0
 
 
-def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> bool:
+def reencode_clip(video_id: int, cancel: "threading.Event | None" = None,
+                  skip: "threading.Event | None" = None) -> bool:
     """Re-encode one clip's video with OBS's encoder, in place. False if it
     was skipped (not H.264 any more, cancelled, or the result didn't check out)."""
     v = library.get_video(video_id)
@@ -94,7 +95,7 @@ def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> boo
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         while proc.poll() is None:
-            if cancel is not None and cancel.wait(0.2):
+            if (cancel is not None and cancel.wait(0.2)) or (skip is not None and skip.is_set()):
                 proc.kill()
                 proc.wait()
                 return False
@@ -124,6 +125,8 @@ class Job:
         self.current = ""
         self.finished = False
         self.cancel = threading.Event()
+        self.skip = threading.Event()       # give up on the current clip (it keeps its original)
+        self.skipped = 0
         self.thread = threading.Thread(target=self._run, daemon=True, name="afterglow-reencode-library")
 
     def start(self) -> "Job":
@@ -135,13 +138,17 @@ class Job:
             for vid in self.ids:
                 if self.cancel.is_set():
                     break
+                self.skip.clear()
                 try:
                     self.current = library.get_video(vid).title
-                    ok = reencode_clip(vid, self.cancel)
+                    ok = reencode_clip(vid, self.cancel, self.skip)
                 except Exception:  # noqa: BLE001
                     ok = False
                 if self.cancel.is_set():
                     break
+                if self.skip.is_set():
+                    self.skipped += 1
+                    continue
                 if ok:
                     self.done += 1
                 else:

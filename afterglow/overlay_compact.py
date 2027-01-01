@@ -49,13 +49,38 @@ def needs_compacting(path) -> bool:
     return Path(path).is_file() and codec(path) == "qtrle" and all_intra(path)
 
 
-def frames_hash(path) -> str:
+class Stopped(Exception):
+    """A Skip / Stop asked for while ffmpeg was running (it's been killed)."""
+
+
+def _run(cmd: list, stop=(), timeout: float = 1800) -> tuple:
+    """(returncode, stdout) -- ffmpeg that can be cut short: any of the
+    threading.Events in `stop` set -> killed, Stopped raised."""
+    import time
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                            text=True)
+    out: list = []
+    reader = threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True)
+    reader.start()
+    end = time.monotonic() + timeout
+    while proc.poll() is None:
+        if any(e.is_set() for e in stop) or time.monotonic() > end:
+            proc.kill()
+            proc.wait()
+            reader.join(2)
+            raise Stopped()
+        time.sleep(0.1)
+    reader.join(5)
+    return proc.returncode, (out[0] if out else "")
+
+
+def frames_hash(path, stop=()) -> str:
     """Every decoded frame (as RGBA) with its timestamps, hashed."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:v:0", "-f", "framemd5",
-                        "-pix_fmt", "rgba", "-"], capture_output=True, text=True, timeout=600)
-    if r.returncode != 0:
+    rc, stdout = _run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:v:0", "-f", "framemd5",
+                       "-pix_fmt", "rgba", "-"], stop, 600)
+    if rc != 0:
         return ""
-    lines = [ln for ln in r.stdout.splitlines() if ln and not ln.startswith("#")]
+    lines = [ln for ln in stdout.splitlines() if ln and not ln.startswith("#")]
     return hashlib.md5("\n".join(lines).encode()).hexdigest() if lines else ""
 
 
@@ -64,28 +89,29 @@ def encode_args() -> list:
     return ["-c:v", "qtrle", "-g", str(PIECE_GOP), "-pix_fmt", "argb"]
 
 
-def compact_piece(path) -> int:
+def compact_piece(path, stop=()) -> int:
     """Re-encode one piece compactly in place. Returns the bytes saved (0 when
     it's already compact, or the result didn't match exactly -- then the
-    original stays)."""
+    original stays). `stop`: Events that cut it short (Skip / Stop: the
+    original stays, Stopped is raised)."""
     path = Path(path)
     if not needs_compacting(path):
         return 0
     tmp = path.with_name(f".{path.stem}.compact{path.suffix}")
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
-                            "-map_metadata", "0", *encode_args(), str(tmp)], capture_output=True, timeout=1800)
-        if r.returncode != 0 or not tmp.is_file():
+        rc, _ = _run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
+                      "-map_metadata", "0", *encode_args(), str(tmp)], stop)
+        if rc != 0 or not tmp.is_file():
             return 0
         before, after = path.stat().st_size, tmp.stat().st_size
         if after >= before:
             return 0
-        h = frames_hash(path)
-        if not h or h != frames_hash(tmp):
+        h = frames_hash(path, stop)
+        if not h or h != frames_hash(tmp, stop):
             return 0                             # not bit-exact: keep the original
         tmp.replace(path)
         return before - after
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         return 0
     finally:
         tmp.unlink(missing_ok=True)
@@ -138,15 +164,19 @@ def scan() -> tuple:
 
 
 class Job:
-    """Compacts `pieces` on a thread (Settings' button): done / saved / current."""
+    """Compacts `pieces` on a thread (Settings' button): done / saved / current.
+    `skip.set()` gives up on the current piece (it stays as it was), `cancel`
+    stops the whole job."""
 
     def __init__(self, pieces: list):
         self.pieces = list(pieces)
         self.done = 0
         self.saved = 0
+        self.skipped = 0
         self.current = ""
         self.finished = False
         self.cancel = threading.Event()
+        self.skip = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name="afterglow-compact-overlays")
 
     def start(self) -> "Job":
@@ -159,7 +189,13 @@ class Job:
                 if self.cancel.is_set():
                     break
                 self.current = Path(f).parent.name.removesuffix(".input")
-                self.saved += compact_piece(f)
+                self.skip.clear()
+                try:
+                    self.saved += compact_piece(f, (self.cancel, self.skip))
+                except Stopped:
+                    if self.cancel.is_set():
+                        break
+                    self.skipped += 1
                 self.done += 1
         finally:
             self.finished = True
