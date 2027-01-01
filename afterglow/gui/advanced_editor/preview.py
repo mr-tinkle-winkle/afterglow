@@ -908,6 +908,12 @@ class PreviewPanel(QWidget):
             self._render_pending = True
             QTimer.singleShot(0, self._render_now)
 
+    SCRUB_BUDGET = 0.03     # seconds of decoding per picture while scrubbing
+
+    def _render_exact(self) -> None:
+        self._scrub_budget = False
+        self.request_frame()
+
     def _render_now(self) -> None:
         self._render_pending = False
         if self.renderer is None or self.ctl.project is None:
@@ -921,10 +927,17 @@ class PreviewPanel(QWidget):
         h = int(min(p.height, fr.height() * dpr))
         if w < 4 or h < 4:
             return
+        scrub = getattr(self, "_scrub_budget", False) and not self._playing
+        prev_budget = self.renderer.decode_budget
+        if scrub:
+            self.renderer.decode_budget = self.SCRUB_BUDGET
         try:
             self.canvas.image = self.renderer.frame(self.ctl.playhead, w, h)
         except Exception:
             self.canvas.image = None
+        finally:
+            if scrub:
+                self.renderer.decode_budget = prev_budget
         self.canvas.update()
         self._update_time()
 
@@ -1043,6 +1056,18 @@ class PreviewPanel(QWidget):
             self._clock.restart()
             self._start_clock()
         if not self._playing:
+            # Scrubbing: while the playhead keeps moving, each picture gets a
+            # small decode budget (the newest frame decoded by then -- a seek
+            # into a 1 s keyframe interval of 1440p120 AV1 is up to 119 frames),
+            # so the UI never stalls; once it rests, the exact frame follows.
+            self._scrub_budget = True
+            timer = self.__dict__.get("_exact_timer")
+            if timer is None:
+                timer = self._exact_timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.setInterval(140)
+                timer.timeout.connect(self._render_exact)
+            timer.start()
             self.request_frame()
         else:
             self._update_time()

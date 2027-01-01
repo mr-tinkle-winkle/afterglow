@@ -51,7 +51,19 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Smaller File (Convert) + Re-encode Library shrinks (newest)
+### Editor scrubbing: budgeted pictures while moving (newest)
+- The preview rendered every playhead move synchronously on the GUI thread, decoding from the
+  keyframe to the exact frame: with 1440p120 AV1 (1 s keyframe interval = up to 119 frames, dav1d)
+  a scrub step took ~290 ms avg / 760 ms worst (2-core sandbox). Now `Preview._on_playhead` (not
+  playing) sets `_scrub_budget` and (re)starts a 140 ms single-shot `_exact_timer`; `_render_now`
+  renders with `renderer.decode_budget = SCRUB_BUDGET` (0.03 s) while scrubbing and puts the old
+  value back; at rest `_render_exact` draws the exact frame. Same scrub: ~52 ms avg / 98 ms worst.
+  Test: tests/test_editor_scrub.py.
+- Open: a report of the editor crashing when changing a speech bubble's fill colour -- not
+  reproduced (picker + every bubble variant/animation with opaque and translucent fills render fine);
+  gui-crash.log should show it.
+
+### Smaller File (Convert) + Re-encode Library shrinks
 - `encoders.ffmpeg_video(max_bitrate_k=)`: OBS's encoder at min(OBS bitrate, cap), bitrate rate
   control even if OBS uses CQP (x264 fallback: CRF 23 + maxrate). `encoders.video_bitrate_k(path)`
   (format bitrate minus audio), `SHRINK = 0.6`.
