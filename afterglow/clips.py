@@ -721,7 +721,9 @@ def trigger_clip(clip_config_id: int, indicator_id: "str | None | object" = _AUT
                 smart_preset="ultrafast", smart_crf=17,
                 # AV1 / HEVC recordings: keep OBS's encode (copy from the keyframe
                 # before the start) instead of a whole-clip H.264 re-encode
-                keyframe_copy_fallback=True,
+                # ...unless Settings > Re-encode With is H.264 (x264): then
+                # clips are H.264 as before (smoother to play, bigger)
+                keyframe_copy_fallback=getattr(config_module.load_readonly(), "reencode_encoder", "obs") != "x264",
             )
             # Straight into the clips folder (no extra copy when OBS's folder
             # is on another disk); the raw file is removed only once it's done.

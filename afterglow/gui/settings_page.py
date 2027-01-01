@@ -590,6 +590,10 @@ class SettingsPage(QWidget):
         enc_row.addWidget(self.reencode_info, 1)
         form.addRow("Re-encode With:", enc_row)
         self.reencode_combo.currentIndexChanged.connect(lambda _i: self._describe_encoder())
+        # Re-encode Library (Advanced) depends on this choice: check again once it's saved
+        self.reencode_combo.currentIndexChanged.connect(
+            lambda _i: QTimer.singleShot(1500, self._scan_reencode_candidates)
+            if getattr(self, "_reencode_group", None) is not None else None)
         QTimer.singleShot(0, self._describe_encoder)
 
         return group
@@ -671,6 +675,15 @@ class SettingsPage(QWidget):
                     return
                 name = rl.CODEC_NAMES.get(target, target.upper())
                 size = sum(s for _i, _p, s in found)
+                if target == "h264":
+                    self.reencode_lib_note.setText(
+                        f"{len(found)} clip{'s aren' if len(found) != 1 else ' isn'}'t H.264 ({size / 1e9:.1f} GB). "
+                        f"Re-encode With is H.264, so they can go back to H.264: smoother to play, but bigger "
+                        f"files. In place (same filters, overlays and dates); it runs in the background.")
+                    self.reencode_lib_btn.setText(f"Re-encode {len(found)} Clip{'s' if len(found) != 1 else ''} to H.264…")
+                    self.reencode_lib_btn.setEnabled(True)
+                    self._reencode_group.show()
+                    return
                 self.reencode_lib_note.setText(
                     f"{len(found)} clip{'s aren' if len(found) != 1 else ' isn'}'t {name} ({size / 1e9:.1f} GB), but OBS "
                     f"records {name}. Re-encoding turns them into {name} with OBS's encoder, smaller (OBS's bitrate, "

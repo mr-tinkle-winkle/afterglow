@@ -51,7 +51,15 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Editor scrubbing: budgeted pictures while moving (newest)
+### Previewer playback: decoder queue + hwdec; H.264 mode goes all the way (newest)
+- `MpvVideoWidget`: `vd-queue-enable` (256 MB / 240 frames / 2 s) + `hwdec=auto-copy-safe`, each set
+  in its own try (an older mpv skips it). 1440p120 AV1, software, 2-core sandbox: first 0.5 s 47
+  drops -> 0, ~24 drops/s -> ~0; after a seek ~10-50 drops while the queue refills (vs ~100).
+- Re-encode With = H.264 (x264) now also means: captures re-encode to H.264 as before (no AV1
+  keyframe copy, `clips.py` checks the setting), and Re-encode Library offers non-H.264 clips back
+  to H.264 (`target_codec` "h264"; no 60 % cap / smaller check in that direction).
+
+### Editor scrubbing: budgeted pictures while moving
 - The preview rendered every playhead move synchronously on the GUI thread, decoding from the
   keyframe to the exact frame: with 1440p120 AV1 (1 s keyframe interval = up to 119 frames, dav1d)
   a scrub step took ~290 ms avg / 760 ms worst (2-core sandbox). Now `Preview._on_playhead` (not

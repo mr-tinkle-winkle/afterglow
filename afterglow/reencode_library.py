@@ -33,7 +33,11 @@ def video_codec(path) -> str:
 
 
 def target_codec(settings=None) -> str:
-    """The codec re-encodes use now ("" when it's H.264 -- nothing to do)."""
+    """The codec the Library would be re-encoded to: OBS's when it isn't H.264
+    ("Same as OBS"), H.264 when Re-encode With is H.264 (x264) -- back to the
+    old, smoother-to-play clips. "" = nothing to offer (OBS records H.264)."""
+    if encoders._mode(settings) == "x264":
+        return "h264"
     v = encoders.ffmpeg_video(settings=settings)
     return "" if v.codec == "h264" else v.codec
 
@@ -75,9 +79,12 @@ def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> boo
     target = target_codec()
     if not src.is_file() or not target or video_codec(src) == target:
         return False
-    # OBS's bitrate, but never more than SHRINK x the clip's own: always smaller
-    cap = int(encoders.video_bitrate_k(src) * encoders.SHRINK)
-    enc = encoders.ffmpeg_video(max_bitrate_k=cap if cap > 0 else 0)
+    if target == "h264":
+        enc = encoders.ffmpeg_video()          # back to H.264 (x264 CRF 18): bigger, by choice
+    else:
+        # OBS's bitrate, but never more than SHRINK x the clip's own: always smaller
+        cap = int(encoders.video_bitrate_k(src) * encoders.SHRINK)
+        enc = encoders.ffmpeg_video(max_bitrate_k=cap if cap > 0 else 0)
     tmp = src.with_name(src.stem + ".trim_tmp" + src.suffix)      # skipped by the Library scan
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostdin", *enc.pre, "-i", str(src),
            "-map", "0:v:0", "-map", "0:a?", *(["-vf", enc.vf] if enc.vf else []), *enc.args, "-c:a", "copy"]
@@ -95,7 +102,7 @@ def reencode_clip(video_id: int, cancel: "threading.Event | None" = None) -> boo
             return False
         if abs(_duration(tmp) - _duration(src)) > 0.25:
             return False                              # something's off: keep the original
-        if tmp.stat().st_size >= src.stat().st_size:
+        if target != "h264" and tmp.stat().st_size >= src.stat().st_size:
             return False                              # not smaller: keep the original
         try:
             shutil.copystat(src, tmp)                 # keep the clip's date

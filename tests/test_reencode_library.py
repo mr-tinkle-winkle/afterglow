@@ -81,5 +81,13 @@ rl._duration_orig = rl._duration
 rl._duration = lambda p: 99.0 if "trim_tmp" in str(p) else rl._duration_orig(p)
 check(rl.reencode_clip(k.id) is False and rl.video_codec(k.path) == "h264", "a wrong-length result: the original stays")
 
+rl._duration = rl._duration_orig
+# Re-encode With: H.264 (x264) -> back to H.264 (bigger allowed)
+s = config.load(); s.reencode_encoder = "x264"; config.save(s)
+target, found = rl.candidates()
+check(target == "h264" and v["old h264"].id in [f[0] for f in found], f"H.264 mode: the AV1 clips are offered back to H.264 ({target})")
+check(rl.reencode_clip(v["old h264"].id) and rl.video_codec(library.get_video(v["old h264"].id).path) == "h264",
+      "...and re-encoded to H.264")
+
 print("ALL PASS" if not fails else f"{len(fails)} FAIL")
 sys.exit(1 if fails else 0)
