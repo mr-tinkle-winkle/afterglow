@@ -51,7 +51,19 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Delete Overlay button in the previewer (newest)
+### Combine Videos (newest)
+- `afterglow/combine.py`: `combine_files` = concat demuxer `-c copy` when every clip's (video codec,
+  size, fps, pix_fmt) + (audio codec, rate, channels) match (`can_copy`), else one filter_complex
+  re-encode (scale+pad to the first's size, its fps, anullsrc for silent clips, H.264 CRF 16 + AAC).
+  `combine_into_first(ids, delete_others)`: output to `<first>.trim_tmp<ext>`, first edit -> Edit
+  Backups (+ overlay sidecar backed up, then removed from the combined clip), `record_advanced_edit`,
+  others' tags added, others deleted only if asked.
+- Selection order: `LibraryTab._selection_order` (Ctrl-click appends, Shift = anchor -> click, reset
+  with the selection), `selection_order()`, passed to cards as `get_selection_order`. Card menu
+  "Combine Videos (N)" on a multi-selection -> `gui/combine_dialog.py` (order list, "Delete the other
+  clips afterwards" off by default, thread + status line). Test: tests/test_combine.py.
+
+### Delete Overlay button in the previewer
 - Trim row, after Undo Edits: `delete_overlay_btn`, shown only when the clip has a sidecar (set in
   `_setup_overlay`); `_delete_overlay` asks (`ask_confirm`, danger), `overlay_support.delete_sidecar`,
   re-runs `_setup_overlay` and reloads mpv at the same position without the overlay tracks/graph.

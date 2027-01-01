@@ -384,7 +384,7 @@ class VideoCard(QWidget):
     context_menu_closed = Signal()  # that exec() returned -- safe to rebuild again
 
     def __init__(self, video: "library.Video", parent=None, highlight_enabled: bool = True,
-                 font_scale: float = 1.0, get_selected_ids=None, ensure_selected=None,
+                 font_scale: float = 1.0, get_selected_ids=None, ensure_selected=None, get_selection_order=None,
                  neighbor_provider=None, uploaded_view: bool = False, eager_thumbnail: bool = False):
         super().__init__(parent)
         # eager_thumbnail: read the thumbnail right here when it is cached on disk (the
@@ -443,6 +443,7 @@ class VideoCard(QWidget):
         # file-manager convention), rather than leaving some unrelated
         # other selection in place while acting on the newly-clicked one.
         self._get_selected_ids = get_selected_ids
+        self._get_selection_order = get_selection_order
         self._ensure_selected = ensure_selected
         # (int) -> (Video | None, Video | None) -- passed straight
         # through to VideoPreviewDialog for its own prev/next arrows,
@@ -1484,6 +1485,14 @@ class VideoCard(QWidget):
                                               + (f" ({len(convertible)})" if multi else ""))
         convert_action.setEnabled(bool(convertible))
         quick_convert_action.setEnabled(bool(convertible))
+        combine_action = None
+        if multi:
+            order = list(self._get_selection_order()) if self._get_selection_order else []
+            order = [i for i in order if i in target_ids] + [i for i in target_ids if i not in order]
+            combinable = [i for i in order if i in set(convertible)]
+            combine_action = menu.addAction(f"Combine Videos ({len(combinable)})")
+            combine_action.setToolTip("Join them end to end, in the order you selected them, into the first one")
+            combine_action.setEnabled(len(combinable) >= 2)
         delete_action = menu.addAction(f"Delete{count_suffix}")
 
         self.context_menu_opened.emit()
@@ -1492,6 +1501,10 @@ class VideoCard(QWidget):
         self.context_menu_closed.emit()
         if chosen == filters_action:
             self._open_filters_panel(self, set(target_ids), at=global_pos)
+            return
+        if combine_action is not None and chosen == combine_action:
+            from . import combine_dialog
+            combine_dialog.combine_with_dialog(self, combinable, self.tags_changed.emit)
             return
         if chosen in (convert_action, quick_convert_action):
             from . import convert_dialog

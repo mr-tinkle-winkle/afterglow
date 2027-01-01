@@ -112,6 +112,11 @@ Thumbnail** goes back to the first frame. The chosen thumbnail is also the one o
 **Edit Sidebar Buttons** (Settings > General > Appearance): drag the line between two sidebar buttons
 to resize them, drag a button onto another to swap them, double-click one to make it small or full size.
 
+Select several clips (Ctrl-click them in the order you want) and right-click > **Combine Videos** to
+join them end to end, in that order, into the first one. The first clip keeps its place in the Library,
+gets the others' filters, and its original goes to Edit Backups (Undo Edits brings it back); the others
+stay unless you tick "Delete the other clips afterwards". Clips recorded the same way are joined
+without re-encoding (seconds); mixed sizes or formats are re-encoded to the first clip's size.
 Right-click a clip > **Convert…** to change it to MKV or MP4: choose the format and whether the clip
 itself is replaced (same filters, overlay and history) or a converted copy is added to the Library. The
 video and audio are copied, not re-encoded, so it takes seconds and loses nothing; only a stream the

@@ -424,6 +424,7 @@ class _VideoGridTab(QWidget):
         # (so repeated shift-clicks keep extending/shrinking from the
         # same starting point).
         self._selected_ids: set[int] = set()
+        self._selection_order: list = []    # the order clips were selected in (Combine Videos)
         self._selection_anchor_index: int | None = None
 
         # Leading-edge guard for refresh() -- see refresh()'s own comment
@@ -1174,6 +1175,7 @@ class _VideoGridTab(QWidget):
                     self.grid_layout.addWidget(fc, *divmod(i, _cols), Qt.AlignLeft | Qt.AlignTop)
                     fc.show()
                 self._selected_ids = set()
+                self._selection_order = []
                 self._selection_anchor_index = None
                 self._current_columns = self._columns_for_width(self.scroll.viewport().width())
                 self.empty_label.setVisible(False)
@@ -1363,6 +1365,7 @@ class _VideoGridTab(QWidget):
             # The list was requeried (new order, possibly different ids),
             # so the old selection has no reliable meaning -- start clean.
             self._selected_ids = set()
+            self._selection_order = []
             self._selection_anchor_index = None
 
             self.empty_label.setVisible(len(cards) == 0 and not self._folder_cards)
@@ -1377,6 +1380,7 @@ class _VideoGridTab(QWidget):
             video, highlight_enabled=self._highlight_unedited, font_scale=self._font_scale,
             eager_thumbnail=eager_thumbnail,
             get_selected_ids=lambda: self._selected_ids,
+            get_selection_order=self.selection_order,
             ensure_selected=self._ensure_selected_for_context_menu,
             neighbor_provider=self.neighbors,
             uploaded_view=self._uploaded_only or (not self._local_only and bool(video.local_deleted)),
@@ -1406,22 +1410,36 @@ class _VideoGridTab(QWidget):
         if modifiers & Qt.ShiftModifier and self._selection_anchor_index is not None:
             lo, hi = sorted((self._selection_anchor_index, index))
             self._selected_ids = {self._cards[i].video_id for i in range(lo, hi + 1)}
+            step = 1 if index >= self._selection_anchor_index else -1      # from the anchor to the click
+            self._selection_order = [self._cards[i].video_id
+                                     for i in range(self._selection_anchor_index, index + step, step)]
             # Anchor deliberately NOT moved -- lets a further shift-click
             # extend/shrink the range from the same starting point.
         elif modifiers & Qt.ControlModifier:
             if video_id in self._selected_ids:
                 self._selected_ids.discard(video_id)
+                self._selection_order = [i for i in self._selection_order if i != video_id]
             else:
                 self._selected_ids.add(video_id)
+                self._selection_order = [i for i in self._selection_order if i != video_id] + [video_id]
             self._selection_anchor_index = index
         else:
             self._selected_ids = {video_id}
+            self._selection_order = [video_id]
             self._selection_anchor_index = index
         self._apply_selection_visuals()
+
+    def selection_order(self) -> list:
+        """The selected clips in the order they were selected (any selected
+        some other way follow, in Library order)."""
+        order = [i for i in dict.fromkeys(self._selection_order) if i in self._selected_ids]
+        rest = [c.video_id for c in self._cards if c.video_id in self._selected_ids and c.video_id not in order]
+        return order + rest
 
     def _clear_selection(self) -> None:
         if self._selected_ids:
             self._selected_ids = set()
+            self._selection_order = []
             self._selection_anchor_index = None
             self._apply_selection_visuals()
 
@@ -1438,6 +1456,7 @@ class _VideoGridTab(QWidget):
             except StopIteration:
                 index = None
             self._selected_ids = {video_id}
+            self._selection_order = [video_id]
             self._selection_anchor_index = index
             self._apply_selection_visuals()
 
