@@ -51,7 +51,13 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Convert to MKV / MP4 (newest)
+### Delete Overlay button in the previewer (newest)
+- Trim row, after Undo Edits: `delete_overlay_btn`, shown only when the clip has a sidecar (set in
+  `_setup_overlay`); `_delete_overlay` asks (`ask_confirm`, danger), `overlay_support.delete_sidecar`,
+  re-runs `_setup_overlay` and reloads mpv at the same position without the overlay tracks/graph.
+  The edit backup's sidecar (Undo Edits) is left alone. Test: end of tests/test_overlay_previewer.py.
+
+### Convert to MKV / MP4
 - `afterglow/convert.py`: `convert_file` remuxes (`-c copy`; MP4 maps only video/audio + faststart),
   falls back to AAC audio, then a full H.264 re-encode. `convert_clip(id, fmt, "replace"|"duplicate")`:
   writes `<name>.convert.render_tmp.<ext>` (scan skips render_tmp), then the real name; a

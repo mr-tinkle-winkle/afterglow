@@ -125,6 +125,23 @@ pump(3.5)
 check(not c.overlay_btn.isHidden() and "overlay=" in str(c.video_widget._mpv["lavfi-complex"])
       and len(c.video_widget._mpv["external-files"]) == 1,
       "when the overlay lands, the toggle appears and the overlay plays without reopening")
+# Delete Overlay (a button in the trim row)
+late = Path(library.get_video(v_late.id).path)
+check(not c.delete_overlay_btn.isHidden(), "a clip with an overlay has a Delete Overlay button")
+import afterglow.gui.video_preview_dialog as vpd
+asked = []
+vpd.ask_confirm = lambda *a, **k: asked.append(a[1]) or False
+QTest.mouseClick(c.delete_overlay_btn, Qt.LeftButton); pump(0.3)
+check(asked == ["Delete Overlay"] and osup.has_sidecar(late), f"it asks first; No keeps the overlay ({asked}, {osup.has_sidecar(late)})")
+vpd.ask_confirm = lambda *a, **k: True
+QTest.mouseClick(c.delete_overlay_btn, Qt.LeftButton); pump(1.0)
+check(not osup.has_sidecar(late) and Path(late).is_file(), "Yes deletes the overlay, not the clip")
+check(c.overlay_btn.isHidden() and c.delete_overlay_btn.isHidden()
+      and c.video_widget._mpv["lavfi-complex"] in ("", None) and not c.video_widget._mpv["external-files"],
+      "...and the player drops it right away (toggle + button gone)")
+w._preview_overlay.close_overlay(immediate=True); pump(0.3)
+w._show_preview_overlay(library.get_video(v_plain.id), None); pump(2.0)
+check(w._preview_overlay.content.delete_overlay_btn.isHidden(), "a clip without an overlay has no Delete Overlay button")
 w._preview_overlay.close_overlay(immediate=True); pump(0.3)
 
 print()

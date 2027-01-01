@@ -41,7 +41,7 @@ from .custom_button import CustomButton
 from .custom_line_edit import CustomLineEdit
 from .custom_spinbox import CustomDoubleSpinBox
 from .custom_checkbox import CustomCheckBox
-from .custom_message_dialog import show_message
+from .custom_message_dialog import show_message, ask_confirm
 from .preview_trim_bar import PreviewTrimBar
 from .preview_filters_panel import PreviewFiltersPanel
 from .mpv_widget import MpvVideoWidget
@@ -677,6 +677,13 @@ class VideoPreviewContent(QWidget):
         self.undo_edits_btn.setToolTip("Restore this clip from its edit backup.")
         self.undo_edits_btn.clicked.connect(self._undo_edits)
         trim_row.addWidget(self.undo_edits_btn)
+        # only for a clip that has an input overlay
+        self.delete_overlay_btn = CustomButton("Delete Overlay")
+        self.delete_overlay_btn.setToolTip("Delete this clip's input overlay (the keys / mouse shown over it). "
+                                           "The video itself isn't touched.")
+        self.delete_overlay_btn.clicked.connect(lambda: self._delete_overlay())
+        self.delete_overlay_btn.hide()
+        trim_row.addWidget(self.delete_overlay_btn)
         self.save_trim_btn = CustomButton("Save Trim")
         self.save_trim_btn.setToolTip("Trim this clip to the selected range (keeps a backup for Undo).")
         self.save_trim_btn.clicked.connect(self._save_trim)
@@ -783,6 +790,8 @@ class VideoPreviewContent(QWidget):
         self._overlay_sidecar = overlay_support.load_sidecar(video.path)
         self._overlay_files = []
         sc = self._overlay_sidecar
+        if hasattr(self, "delete_overlay_btn"):
+            self.delete_overlay_btn.setVisible(sc is not None)
         if sc is None:
             self._overlay_on = False
             self.overlay_btn.hide()
@@ -1226,6 +1235,24 @@ class VideoPreviewContent(QWidget):
         btn = self.thumb_frame_btn
         btn.setText(text)
         QTimer.singleShot(1600, lambda: btn.setText("Mark as Thumbnail Frame") if btn is not None else None)
+
+    def _delete_overlay(self, confirm: bool = True) -> None:
+        """Delete Overlay: removes the clip's input overlay; the player keeps
+        going from where it was, without it."""
+        video = getattr(self, "_video", None)
+        if video is None or not overlay_support.has_sidecar(video.path):
+            return
+        if confirm and not ask_confirm(self, "Delete Overlay",
+                                       f"Delete the input overlay of \"{video.title}\"?\n"
+                                       "The clip itself stays; this can't be undone.", "Delete", danger=True):
+            return
+        pos, paused = self._current_pos, self.video_widget.is_paused
+        overlay_support.delete_sidecar(video.path)
+        self._setup_overlay(video)
+        self.video_widget.load(video.path, self._overlay_files, self._overlay_graph())
+        QTimer.singleShot(150, lambda: self.video_widget.seek(pos))
+        if not paused:
+            self.video_widget.play()
 
     def _undo_edits(self) -> None:
         video = getattr(self, "_video", None)

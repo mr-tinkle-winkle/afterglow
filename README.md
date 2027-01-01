@@ -161,7 +161,9 @@ the side of the playhead you clicked (left of it: the start, right of it: the en
 start/end handles did. **Ctrl+Z / Ctrl+Y** undo and redo. **Skip Cuts** (on by default) jumps over the cuts while
 playing; off, everything plays. **Save Trim** writes only the kept sections, frame-exact, with a
 few milliseconds of sound fade at each join so cuts don't click (Frame Perfect Accuracy = a full
-re-encode instead of the fast smart export); Undo Edits restores the original. The **Advanced
+re-encode instead of the fast smart export); Undo Edits restores the original. A clip with an input
+overlay also gets a **Delete Overlay** button there, which removes just that clip's overlay (after a
+confirmation; the video isn't touched). The **Advanced
 Editor** button takes unsaved sections along: the clip opens there already cut that way.
 
 ## Editor projects
