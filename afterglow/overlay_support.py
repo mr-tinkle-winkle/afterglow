@@ -268,6 +268,10 @@ def install_render(job: RenderJob, buffer_copy, clip, clip_end: float, placement
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     manifest["dir"] = str(dest)
+    # The pieces arrive all-intra (big); compacted losslessly once they're in
+    # place, so the overlay shows up just as soon (overlay_compact.py)
+    from . import overlay_compact
+    overlay_compact.compact_in_background(dest)
     return manifest
 
 
@@ -372,18 +376,17 @@ def _all_intra(path) -> bool:
 
 def cut_piece(src, dst, start_sec: float, duration_sec: float) -> None:
     """Cut one overlay piece to [start, start+duration), frame-exact.
-    Puppetry's pieces are meant to be all-intra qtrle, where a stream copy
-    is exact; but qtrle only is when encoded with -g 1 (ffmpeg's default has
-    a keyframe every 12 frames), so when a piece ISN'T all-intra it is
-    re-encoded losslessly (qtrle, argb, -g 1) with an exact decode-side
-    seek instead -- slower, still lossless, and the result is all-intra."""
+    Lossless either way: pieces are qtrle (Puppetry writes them all-intra,
+    afterglow compacts them to a keyframe every second), and the cut is a
+    qtrle re-encode -- fast for pieces this small."""
+    # Always re-encoded (losslessly, qtrle) in the compact form
+    # (overlay_compact.py): an input-side seek with re-encoding is still
+    # frame-exact (ffmpeg decodes from the keyframe and drops what's before),
+    # and the cut piece stays small instead of going back to all-intra.
+    from . import overlay_compact
     src, dst = Path(src), Path(dst)
-    if _all_intra(src):
-        cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start_sec:.6f}", "-i", str(src),
-               "-t", f"{duration_sec:.6f}", "-c", "copy", "-avoid_negative_ts", "make_zero", str(dst)]
-    else:
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ss", f"{start_sec:.6f}",
-               "-t", f"{duration_sec:.6f}", "-c:v", "qtrle", "-g", "1", "-pix_fmt", "argb", str(dst)]
+    cmd = ["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{start_sec:.6f}", "-i", str(src),
+           "-t", f"{duration_sec:.6f}", "-map", "0:v:0", *overlay_compact.encode_args(), str(dst)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not dst.exists():
         raise OverlayError(f"cutting overlay piece {src.name!r} failed: {r.stderr[-300:]}")

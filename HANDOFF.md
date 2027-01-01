@@ -51,7 +51,24 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Library columns on opening (newest)
+### Compact input overlays; Tidy Old Clips (newest)
+- `afterglow/overlay_compact.py`: Puppetry writes pieces as all-intra qtrle ARGB; qtrle only
+  compresses BETWEEN frames, so `compact_piece` re-encodes the same codec with `-g 60` (PIECE_GOP),
+  checks a framemd5 hash of every RGBA frame + timestamps matches before replacing. Measured: a 20 s
+  520x180 keyboard piece 71 MB -> 1.7 MB (PNG-in-MOV 13.8 MB, FFV1 30 MB, UT Video / VP9 not
+  bit-exact); decodes faster; random seek in PyAV ~1.3 ms avg / 3 ms worst (vs 0.9 / 10).
+  Applied: after `install_render` (in the background, once the overlay is in place), after
+  `input_overlay.rerender`, and in `cut_piece` (now always a qtrle -g 60 re-encode with an
+  input-side seek: frame-exact, stays compact). Settings > Advanced > Edit Backups group:
+  "Compact N Overlay Pieces" (scan off-thread, `Job` with Stop; clips' and Edit Backups' sidecars).
+- `afterglow/storage_tidy.py`, `AppSettings.tidy_old_clips` (False) / `tidy_after_days` (30):
+  clips unchanged that long (clip file / overlay manifest / backup mtimes) lose their Edit Backup
+  (Clear Edit Backups' kept filters respected) and overlay pieces longer than the clip are cut to it
+  (end-aligned). `MainWindow._start_tidy_timer`: 60 s after opening, then every 6 h, on a thread.
+  Inputs (inputs.jsonl) are Puppetry's format and are left as they are.
+  Test: tests/test_overlay_compact.py.
+
+### Library columns on opening
 - A non-maximized window opened with one column until resized: the first card batch was laid out
   while the scroll viewport was still small, and `resizeEvent` only fires when the tab itself
   resizes (not when its viewport does). Now an event filter on `scroll.viewport()` (Resize ->

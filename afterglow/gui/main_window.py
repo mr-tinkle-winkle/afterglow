@@ -292,6 +292,7 @@ class MainWindow(QMainWindow):
         self._friends_timer.setInterval(20000)       # a friend's folder appearing (Syncthing) shows the button
         self._friends_timer.timeout.connect(self._check_friends)
         self._friends_timer.start()
+        self._start_tidy_timer()
         sync = friends_page.sync()
         sync.schedule(6000)                           # your folder, once the window is up
         watcher = getattr(self.library_page, "_db_watcher", None)
@@ -316,6 +317,20 @@ class MainWindow(QMainWindow):
             self._friends_page.refresh()
         if has:
             self._sync_friend_filters()
+
+    def _start_tidy_timer(self) -> None:
+        """Tidy Old Clips (afterglow/storage_tidy.py, off by default): a minute
+        after opening, then every 6 hours, off the GUI thread."""
+        def run():
+            import threading
+            from .. import storage_tidy
+            if getattr(config_module.load_readonly(), "tidy_old_clips", False):
+                threading.Thread(target=storage_tidy.tidy, daemon=True, name="afterglow-tidy").start()
+        self._tidy_timer = QTimer(self)
+        self._tidy_timer.setInterval(6 * 3600 * 1000)
+        self._tidy_timer.timeout.connect(run)
+        self._tidy_timer.start()
+        QTimer.singleShot(60_000, run)
 
     def _sync_friend_filters(self) -> None:
         """Sync Downloaded Filters without the Friends tab open: when a friend's

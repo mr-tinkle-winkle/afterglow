@@ -469,6 +469,11 @@ class AppSettings:
     # What afterglow re-encodes video with (afterglow/encoders.py): "obs" = the
     # same encoder + rate control OBS records with, "x264" = always H.264
     reencode_encoder: str = "obs"
+    # Settings > Advanced > Tidy Old Clips (afterglow/storage_tidy.py): after this
+    # many days without changes, a clip's Edit Backup goes and its overlay
+    # pieces are cut to the clip's length
+    tidy_old_clips: bool = False
+    tidy_after_days: int = 30
     # Frame-rate cap for the input overlay's render (Settings > Input Overlay).
     # Puppetry draws every overlay frame itself, so the render time grows with
     # the frame count: a 120 fps clip at "match the clip" takes twice as long

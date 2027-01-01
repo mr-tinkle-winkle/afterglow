@@ -119,7 +119,11 @@ work outside OBS, the software encoder of the same codec is used. Settings > Gen
 With** shows what that means on your machine, or switches to always-H.264. If OBS records AV1 / HEVC and
 some clips use another codec, Settings > Advanced > **Re-encode Library** offers to re-encode them in
 place, smaller (OBS's bitrate, at most 60 % of each clip's own). For one clip, tick **Smaller File** in
-the Convert window. Set Re-encode With to **H.264 (x264)** to go back to H.264 clips (bigger, lighter to
+the Convert window. Input overlays are stored losslessly compressed (every pixel, frame and timestamp kept, typically 1/20-1/40
+of the size). Older ones can be compacted from Settings > Advanced > **Compact Input Overlays**. There too,
+**Tidy Old Clips** (off by default) drops the Edit Backup of a clip that hasn't changed for a set time
+(30 days by default) and cuts its overlay to the clip's length.
+Set Re-encode With to **H.264 (x264)** to go back to H.264 clips (bigger, lighter to
 play): new captures are H.264 again and Re-encode Library offers to turn AV1 clips back into H.264. Captures from AV1 / HEVC
 recordings are cut by copying from the keyframe before the start (up to 1 s early), never re-encoded.
 Select several clips (Ctrl-click them in the order you want) and right-click > **Combine Videos** to

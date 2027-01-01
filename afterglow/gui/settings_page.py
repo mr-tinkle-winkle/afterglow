@@ -616,7 +616,106 @@ class SettingsPage(QWidget):
         row.addWidget(self.clear_backups_btn)
         row.addStretch(1)
         lay.addLayout(row)
+
+        # Tidy Old Clips (afterglow/storage_tidy.py)
+        tidy_row = QHBoxLayout()
+        self.tidy_check = CustomCheckBox("Tidy Old Clips after")
+        self.tidy_check.setChecked(bool(getattr(self._settings, "tidy_old_clips", False)))
+        self.tidy_check.setToolTip("A clip that hasn't changed for this long loses its Edit Backup (the edit stays; "
+                                   "clips with a kept filter from Clear Edit Backups are skipped), and its input "
+                                   "overlay is cut to the clip's length if it runs longer.")
+        tidy_row.addWidget(self.tidy_check)
+        self.tidy_days_spin = CustomSpinBox()
+        self.tidy_days_spin.setRange(1, 3650)
+        self.tidy_days_spin.setSuffix(" days")
+        self.tidy_days_spin.setValue(int(getattr(self._settings, "tidy_after_days", 30) or 30))
+        self.tidy_days_spin.setToolTip("Days without changes to the clip")
+        tidy_row.addWidget(self.tidy_days_spin)
+        tidy_row.addWidget(QLabel("without changes"))
+        tidy_row.addStretch(1)
+        lay.addLayout(tidy_row)
+
+        # Compact Input Overlays (afterglow/overlay_compact.py)
+        from .. import overlay_compact as oc
+        self.compact_note = QLabel("Input overlays are stored losslessly compressed (new captures already are). "
+                                   "Checking older ones…")
+        self.compact_note.setWordWrap(True)
+        lay.addWidget(self.compact_note)
+        crow = QHBoxLayout()
+        self.compact_btn = CustomButton("Compact Input Overlays…")
+        self.compact_btn.setProperty("_ag_no_autosave", True)
+        self.compact_btn.setEnabled(False)
+        self.compact_btn.clicked.connect(self._compact_overlays)
+        crow.addWidget(self.compact_btn)
+        self.compact_stop = CustomButton("Stop")
+        self.compact_stop.setProperty("_ag_no_autosave", True)
+        self.compact_stop.clicked.connect(lambda: oc.JOB and oc.JOB.cancel.set())
+        self.compact_stop.hide()
+        crow.addWidget(self.compact_stop)
+        crow.addStretch(1)
+        lay.addLayout(crow)
+        self._compact_found = None
+        if oc.JOB is not None and not oc.JOB.finished:
+            self._watch_compact()
+        else:
+            QTimer.singleShot(300, self._scan_compact)
         return group
+
+    def _scan_compact(self) -> None:
+        import threading
+        from .. import overlay_compact as oc
+        result: list = []
+        threading.Thread(target=lambda: result.append(oc.scan()), daemon=True, name="afterglow-compact-scan").start()
+
+        def poll():
+            if not result:
+                QTimer.singleShot(250, poll)
+                return
+            pieces, size = result[0]
+            try:
+                self._compact_found = pieces
+                if not pieces:
+                    self.compact_note.setText("Input overlays are stored losslessly compressed: all of yours already are.")
+                    self.compact_btn.setEnabled(False)
+                    return
+                self.compact_note.setText(
+                    f"{len(pieces)} input overlay piece{'s are' if len(pieces) != 1 else ' is'} stored uncompressed "
+                    f"({size / 1e6:.0f} MB). Compacting keeps every pixel, frame and timestamp (checked before "
+                    f"each original is replaced) at a fraction of the size, typically 1/20-1/40.")
+                self.compact_btn.setText(f"Compact {len(pieces)} Overlay Piece{'s' if len(pieces) != 1 else ''}")
+                self.compact_btn.setEnabled(True)
+            except RuntimeError:
+                pass
+        QTimer.singleShot(250, poll)
+
+    def _compact_overlays(self) -> None:
+        from .. import overlay_compact as oc
+        if not self._compact_found:
+            return
+        oc.JOB = oc.Job(self._compact_found).start()
+        self._watch_compact()
+
+    def _watch_compact(self) -> None:
+        from .. import overlay_compact as oc
+        job = oc.JOB
+        try:
+            if job is None:
+                return
+            if job.finished:
+                self.compact_stop.hide()
+                self.compact_btn.show()
+                self.compact_note.setText(f"Compacted {job.done} of {len(job.pieces)} pieces, "
+                                          f"{job.saved / 1e6:.0f} MB freed." + (" Stopped." if job.cancel.is_set() else ""))
+                oc.JOB = None
+                QTimer.singleShot(4000, self._scan_compact)
+                return
+            self.compact_btn.hide()
+            self.compact_stop.show()
+            self.compact_note.setText(f"Compacting {job.done + 1} of {len(job.pieces)} ({job.current})… "
+                                      f"{job.saved / 1e6:.0f} MB freed so far")
+        except RuntimeError:
+            return
+        QTimer.singleShot(500, self._watch_compact)
 
     def _build_reencode_library_group(self):
         """Settings > Advanced > Re-encode Library (afterglow/reencode_library.py):
@@ -1738,6 +1837,9 @@ class SettingsPage(QWidget):
         self._settings.quick_convert_format = self.quick_convert_format_combo.currentData() or "mkv"
         self._settings.quick_convert_mode = self.quick_convert_mode_combo.currentData() or "replace"
         self._settings.reencode_encoder = self.reencode_combo.currentData() or "obs"
+        if hasattr(self, "tidy_check"):
+            self._settings.tidy_old_clips = self.tidy_check.isChecked()
+            self._settings.tidy_after_days = self.tidy_days_spin.value()
         self._settings.default_sound_path = self.default_sound_edit.text().strip()
         self._settings.advanced_sounds = dict(self._pending_advanced_sounds)
         self._settings.error_sounds = dict(self._pending_error_sounds)

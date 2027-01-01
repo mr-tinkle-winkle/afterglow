@@ -423,6 +423,8 @@ def rerender(clip, sidecar: dict, piece: str, fps: float = 60.0) -> dict:
           "--offset-ms", sidecar.get("offset_ms", 0), "--fps", f"{fps:g}",
           "--start", f"{clip_end - dur:.6f}", "--end", f"{clip_end:.6f}", tmp])
     tmp.replace(out)
+    from . import overlay_compact          # losslessly smaller (see there)
+    overlay_compact.compact_piece(out)
     m = json.loads((d / "manifest.json").read_text())
     w, h = _probe_size(out)
     old = m["pieces"].get(piece, {})
