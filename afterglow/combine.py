@@ -60,7 +60,8 @@ def can_copy(infos: list) -> bool:
 
 
 def _run(args: list) -> bool:
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], capture_output=True, text=True)
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode == 0
 
 

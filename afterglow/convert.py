@@ -33,8 +33,8 @@ class ConvertError(Exception):
 
 def _ffmpeg(args: list) -> bool:
     try:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
-                           capture_output=True, text=True)
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
     except OSError as e:
         raise ConvertError(f"ffmpeg isn't available: {e}") from e
     return r.returncode == 0

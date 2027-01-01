@@ -116,7 +116,8 @@ Whenever afterglow has to re-encode video (a Frame Perfect trim, an Advanced Edi
 mixed clips, burning in the input overlay), it uses the same encoder and bitrate / quality OBS records
 with, read from OBS's profile -- an AV1 setup keeps its clips AV1 at OBS's size. If that encoder doesn't
 work outside OBS, the software encoder of the same codec is used. Settings > General > **Re-encode
-With** shows what that means on your machine, or switches to always-H.264. Captures from AV1 / HEVC
+With** shows what that means on your machine, or switches to always-H.264. If OBS records AV1 / HEVC and
+some clips are still H.264, Settings > Advanced > **Re-encode Library** offers to convert them in place. Captures from AV1 / HEVC
 recordings are cut by copying from the keyframe before the start (up to 1 s early), never re-encoded.
 Select several clips (Ctrl-click them in the order you want) and right-click > **Combine Videos** to
 join them end to end, in that order, into the first one. The first clip keeps its place in the Library,

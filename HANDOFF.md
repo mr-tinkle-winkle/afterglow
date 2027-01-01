@@ -51,7 +51,24 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Re-encodes use OBS's encoder (newest)
+### Re-encode Library; GUI crash log; convert leftovers (newest)
+- `afterglow/reencode_library.py`: `candidates()` = (OBS's codec, H.264 clips) -- empty unless
+  "Same as OBS" resolves to a non-H.264 codec and H.264 clips exist (ffprobe per clip).
+  `reencode_clip` re-encodes the video in place with `encoders.ffmpeg_video()` (audio copied) via
+  `<name>.trim_tmp<ext>`, keeps the original if the length differs by > 0.25 s; `Job` runs them on a
+  thread (`JOB` survives Settings closing; Stop = cancel, kills ffmpeg). Settings > Advanced >
+  "Re-encode Library" group: hidden unless there's something to do (scanned off-thread), button
+  "Re-encode N Clips to AV1…" -> confirm -> progress line + Stop. Test: tests/test_reencode_library.py.
+- `gui/main.py`: `_crash_log()` -> DATA_DIR/gui-crash.log (faulthandler for hard crashes, all
+  threads; sys/threading excepthooks); `_clean_convert_leftovers()` at start removes `*.converting`
+  markers and `.convert.render_tmp.` files a cut-short conversion left (clips folder + every folder
+  holding a clip). Convert/Combine dialogs are parented to the window, not the card (a Library
+  refresh can replace the card while a dialog is open); their ffmpeg runs with -nostdin.
+- Open: a user report of the app closing during an AVI -> MKV convert (left a 0-byte
+  `.mkv.converting`). Not reproduced here (AVI mpeg4/mp3 converts fine from the card menu); the
+  crash log should show the cause next time.
+
+### Re-encodes use OBS's encoder
 - `afterglow/encoders.py`: `read_obs_encoder()` (OBS profile: Advanced = RecEncoder or the stream
   encoder + its JSON rate control; Simple = SimpleOutput RecEncoder + VBitrate) -> codec (h264/hevc/av1)
   + ffmpeg encoder (vaapi/nvenc/qsv/amf/software by id). `ffmpeg_video(crf, preset)` -> FfmpegVideo

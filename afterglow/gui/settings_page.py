@@ -219,6 +219,7 @@ class SettingsPage(QWidget):
             return _page(self._build_setup_guide_group, self._build_afterglow_theme_group,
                          self._build_reset_group, self._build_import_export_group,
                          self._build_performance_group, self._build_backups_group,
+                         self._build_reencode_library_group,
                          lambda: build_restore_group(self))
 
         # "Clipping" used to hold OBS, clipping, the throttle, the clip
@@ -612,6 +613,116 @@ class SettingsPage(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
         return group
+
+    def _build_reencode_library_group(self):
+        """Settings > Advanced > Re-encode Library (afterglow/reencode_library.py):
+        only shown when OBS's codec isn't H.264 and the Library has H.264 clips
+        (worked out off the GUI thread when the page opens)."""
+        from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QLabel
+        from .. import reencode_library as rl
+        group = CustomGroupBox("Re-encode Library")
+        lay = group.make_layout(QVBoxLayout)
+        self.reencode_lib_note = QLabel("")
+        self.reencode_lib_note.setWordWrap(True)
+        lay.addWidget(self.reencode_lib_note)
+        row = QHBoxLayout()
+        self.reencode_lib_btn = CustomButton("Re-encode…")
+        self.reencode_lib_btn.setProperty("_ag_no_autosave", True)
+        self.reencode_lib_btn.clicked.connect(self._reencode_library)
+        row.addWidget(self.reencode_lib_btn)
+        self.reencode_lib_cancel = CustomButton("Stop")
+        self.reencode_lib_cancel.setProperty("_ag_no_autosave", True)
+        self.reencode_lib_cancel.clicked.connect(lambda: rl.JOB and rl.JOB.cancel.set())
+        self.reencode_lib_cancel.hide()
+        row.addWidget(self.reencode_lib_cancel)
+        row.addStretch(1)
+        lay.addLayout(row)
+        group.hide()
+        self._reencode_group = group
+        self._reencode_found = None
+        if rl.JOB is not None and not rl.JOB.finished:
+            group.show()
+            self._watch_reencode()
+        else:
+            self._scan_reencode_candidates()
+        return group
+
+    def _scan_reencode_candidates(self) -> None:
+        import threading
+        from .. import reencode_library as rl
+        result: list = []
+
+        def work():
+            try:
+                result.append(rl.candidates())
+            except Exception:  # noqa: BLE001
+                result.append(("", []))
+        threading.Thread(target=work, daemon=True, name="afterglow-reencode-scan").start()
+
+        def poll():
+            if not result:
+                QTimer.singleShot(200, poll)
+                return
+            target, found = result[0]
+            try:
+                self._reencode_found = (target, found)
+                if not target or not found:
+                    self._reencode_group.hide()           # nothing to do: not shown at all
+                    return
+                name = rl.CODEC_NAMES.get(target, target.upper())
+                size = sum(s for _i, _p, s in found)
+                self.reencode_lib_note.setText(
+                    f"{len(found)} clip{'s are' if len(found) != 1 else ' is'} H.264 ({size / 1e9:.1f} GB), but OBS "
+                    f"records {name}. Re-encoding turns them into {name} with OBS's encoder and bitrate, in "
+                    f"place (same filters, overlays and dates). It runs in the background and can take a while.")
+                self.reencode_lib_btn.setText(f"Re-encode {len(found)} Clip{'s' if len(found) != 1 else ''} to {name}…")
+                self.reencode_lib_btn.setEnabled(True)
+                self._reencode_group.show()
+            except RuntimeError:
+                pass
+        QTimer.singleShot(200, poll)
+
+    def _reencode_library(self) -> None:
+        from .. import reencode_library as rl
+        from .custom_message_dialog import ask_confirm
+        if not self._reencode_found or not self._reencode_found[1]:
+            return
+        target, found = self._reencode_found
+        name = rl.CODEC_NAMES.get(target, target.upper())
+        if not ask_confirm(self, "Re-encode Library",
+                           f"Re-encode {len(found)} H.264 clip{'s' if len(found) != 1 else ''} to {name}?\n\n"
+                           "Each clip's file is replaced (a re-encode can't be undone); a clip whose result "
+                           "doesn't check out keeps its original. You can stop at any time.",
+                           "Re-encode", danger=True):
+            return
+        rl.JOB = rl.Job([vid for vid, _p, _s in found]).start()
+        self._watch_reencode()
+
+    def _watch_reencode(self) -> None:
+        from .. import reencode_library as rl
+        job = rl.JOB
+        try:
+            if job is None:
+                return
+            total = len(job.ids)
+            if job.finished:
+                self.reencode_lib_cancel.hide()
+                self.reencode_lib_btn.show()
+                msg = f"Re-encoded {job.done} of {total} clips."
+                if job.cancel.is_set():
+                    msg += " Stopped."
+                if job.failed:
+                    msg += f" {len(job.failed)} kept their original (the result didn't check out)."
+                self.reencode_lib_note.setText(msg)
+                rl.JOB = None
+                QTimer.singleShot(4000, self._scan_reencode_candidates)   # anything left?
+                return
+            self.reencode_lib_btn.hide()
+            self.reencode_lib_cancel.show()
+            self.reencode_lib_note.setText(f"Re-encoding {job.done + len(job.failed) + 1} of {total}: {job.current}…")
+        except RuntimeError:
+            return                                   # the page went away; the job carries on
+        QTimer.singleShot(500, self._watch_reencode)
 
     def _clear_edit_backups(self) -> None:
         from .clear_backups import clear_edit_backups

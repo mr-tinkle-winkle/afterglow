@@ -54,7 +54,7 @@ _running: list = []
 def _library_page(w: QWidget):
     while w is not None and not hasattr(w, "show_status_message"):
         w = w.parentWidget()
-    return w
+    return w   # (a QPointer isn't needed: finished() guards every use with RuntimeError)
 
 
 def run(widget: QWidget, video_ids, fmt: str, mode: str, on_done=None) -> None:
@@ -107,7 +107,9 @@ def quick_convert(widget: QWidget, video_ids, on_done=None) -> None:
 
 def convert_with_dialog(widget: QWidget, video_ids, on_done=None) -> None:
     ids = list(video_ids)
-    dlg = ConvertDialog(len(ids), widget)
+    # parented to the window, not the card: a Library refresh can replace the
+    # card while the dialog is open
+    dlg = ConvertDialog(len(ids), widget.window() if widget is not None else None)
     if dlg.exec() != ThemedDialog.Accepted:
         return
     fmt, mode = dlg.choice()

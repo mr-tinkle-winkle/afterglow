@@ -42,7 +42,7 @@ _running: list = []
 def _library_page(w):
     while w is not None and not hasattr(w, "show_status_message"):
         w = w.parentWidget()
-    return w
+    return w   # (a QPointer isn't needed: finished() guards every use with RuntimeError)
 
 
 def run(widget: QWidget, ids: list, delete_others: bool, on_done=None) -> None:
@@ -87,7 +87,7 @@ def run(widget: QWidget, ids: list, delete_others: bool, on_done=None) -> None:
 
 def combine_with_dialog(widget: QWidget, ids: list, on_done=None) -> None:
     videos = [library.get_video(i) for i in ids]
-    dlg = CombineDialog(videos, widget)
+    dlg = CombineDialog(videos, widget.window() if widget is not None else None)   # not the card (see convert_dialog)
     if dlg.exec() != ThemedDialog.Accepted:
         return
     run(widget, ids, dlg.delete_check.isChecked(), on_done)

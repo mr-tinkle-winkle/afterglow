@@ -28,8 +28,71 @@ def _use_system_file_dialogs() -> None:
         os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"
 
 
+def _crash_log() -> None:
+    """~/.local/share/afterglow/gui-crash.log: a hard crash's Python stack
+    (faulthandler) and any uncaught exception (GUI or worker threads), so a
+    sudden close can be traced afterwards."""
+    import faulthandler
+    import threading
+    import time
+    import traceback
+    from .. import config as config_module
+    try:
+        config_module.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        path = config_module.DATA_DIR / "gui-crash.log"
+        if path.exists() and path.stat().st_size > 2_000_000:
+            path.unlink()
+        fh = open(path, "a", buffering=1, encoding="utf-8")   # kept open for the process's life
+    except OSError:
+        return
+    fh.write(f"\n--- afterglow started {time.strftime('%Y-%m-%d %H:%M:%S')} (pid {os.getpid()})\n")
+    faulthandler.enable(fh, all_threads=True)
+
+    def log(kind, etype, value, tb):
+        try:
+            fh.write(f"{time.strftime('%H:%M:%S')} {kind}:\n" + "".join(traceback.format_exception(etype, value, tb)))
+        except Exception:  # noqa: BLE001
+            pass
+
+    prev = sys.excepthook
+
+    def hook(etype, value, tb):
+        log("uncaught exception", etype, value, tb)
+        prev(etype, value, tb)
+    sys.excepthook = hook
+    prev_thread = threading.excepthook
+
+    def thread_hook(args):
+        log(f"uncaught exception in thread {args.thread.name if args.thread else '?'}",
+            args.exc_type, args.exc_value, args.exc_traceback)
+        prev_thread(args)
+    threading.excepthook = thread_hook
+
+
+def _clean_convert_leftovers() -> None:
+    """A conversion cut short (afterglow closed meanwhile) leaves its marker
+    (`<clip>.converting`, empty) and half-written `.convert.render_tmp.` file:
+    nothing converts at startup, so both go."""
+    try:
+        from .. import config as config_module
+        from pathlib import Path
+        from .. import library
+        roots = {Path(config_module.load_readonly().clips_path())}
+        roots |= {Path(v.path).parent for v in library.list_videos() if v.path}   # Storage Filters' folders too
+        for root in roots:
+            if not root.is_dir():
+                continue
+            for p in root.glob("*"):
+                if p.is_file() and (p.name.endswith(".converting") or ".convert.render_tmp." in p.name):
+                    p.unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main() -> None:
+    _crash_log()
     db.init_db()
+    _clean_convert_leftovers()
     # Random Theme on Launch: pick before anything reads the theme
     try:
         from .random_theme import pick_on_launch
