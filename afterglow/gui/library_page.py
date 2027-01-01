@@ -541,6 +541,11 @@ class _VideoGridTab(QWidget):
             palette.setColor(widget.backgroundRole(), library_bg)
             widget.setPalette(palette)
         self.scroll.setWidget(self.grid_container)
+        # The columns follow the scroll area's VIEWPORT, which can change size
+        # without this tab resizing: the window settling to its real size after
+        # the first cards were laid out, the vertical scroll bar appearing... --
+        # a non-maximized window opened with one squeezed column until resized.
+        self.scroll.viewport().installEventFilter(self)
         # an open Clip Folder: "◀ All Clips   ▸ <name> · N clips"
         self.folder_bar = QWidget()
         fb = QHBoxLayout(self.folder_bar)
@@ -1190,6 +1195,7 @@ class _VideoGridTab(QWidget):
             self._set_row_stretch(columns)
         finally:
             self.grid_container.setUpdatesEnabled(True)
+        QTimer.singleShot(0, self._check_columns)
         self.count_changed.emit(len(self._cards))
 
     def _apply_cards(self, cards: "list[VideoCard]") -> None:
@@ -1495,7 +1501,34 @@ class _VideoGridTab(QWidget):
             self.refresh()
 
     def _columns_for_width(self, width: int) -> int:
+        """How many cards fit across `width`: the real card width + the grid's
+        spacing and margins once there are cards (Deep Appearance paddings
+        change it), the approximate width before."""
+        cards = self._cards or getattr(self, "_build_cards", None) or []
+        if cards:
+            cell = cards[0].sizeHint().width()
+            if cell > 0:
+                m = self.grid_layout.contentsMargins()
+                hs = max(0, self.grid_layout._hs)
+                return max(1, (width - m.left() - m.right() + hs) // (cell + hs))
         return max(1, width // _approx_card_width())
+
+    def _check_columns(self) -> None:
+        """Re-flow if the viewport's width now fits a different column count."""
+        if not (self._cards or self._folder_cards):
+            return
+        columns = self._columns_for_width(self.scroll.viewport().width())
+        if columns != self._current_columns:
+            self._relayout(columns)
+
+    def eventFilter(self, obj, event) -> bool:
+        from PySide6.QtCore import QEvent
+        try:
+            if event.type() == QEvent.Resize and obj is self.scroll.viewport():
+                QTimer.singleShot(0, self._check_columns)
+        except RuntimeError:
+            pass
+        return super().eventFilter(obj, event)
 
     def _relayout(self, columns: int) -> None:
         """Re-flow the existing card widgets into `columns` columns,
@@ -1545,9 +1578,7 @@ class _VideoGridTab(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        columns = self._columns_for_width(self.scroll.viewport().width())
-        if columns != self._current_columns and (self._cards or self._folder_cards):
-            self._relayout(columns)
+        self._check_columns()
 
     def _handle_upload_request(self, video_id: int) -> None:
         self._handle_upload_many([video_id])

@@ -51,7 +51,15 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Previewer playback: decoder queue + hwdec; H.264 mode goes all the way (newest)
+### Library columns on opening (newest)
+- A non-maximized window opened with one column until resized: the first card batch was laid out
+  while the scroll viewport was still small, and `resizeEvent` only fires when the tab itself
+  resizes (not when its viewport does). Now an event filter on `scroll.viewport()` (Resize ->
+  `_check_columns`), a check after every build batch, and `_columns_for_width` uses the real card
+  width (sizeHint) + the grid's spacing/margins once cards exist (approx width before).
+  Test: tests/test_library_tiling.py (fails on the old code at 1250-1750 px windows).
+
+### Previewer playback: decoder queue + hwdec; H.264 mode goes all the way
 - `MpvVideoWidget`: `vd-queue-enable` (256 MB / 240 frames / 2 s) + `hwdec=auto-copy-safe`, each set
   in its own try (an older mpv skips it). 1440p120 AV1, software, 2-core sandbox: first 0.5 s 47
   drops -> 0, ~24 drops/s -> ~0; after a seek ~10-50 drops while the queue refills (vs ~100).
