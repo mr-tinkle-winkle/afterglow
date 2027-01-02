@@ -44,11 +44,15 @@ TEXT_PRESETS = {
     "Thought bubble": TextStyle(text="Hmm...", font_family=COMIC_FONT, font_size=0.055,
                                 color="#111111", bubble="thought", tail_x=-0.16, tail_y=0.25,
                                 grow_in=0.6, grow_out=0.45, delay_in=0.6),
+    # counts up from where it starts (or its Start keyframe) to its End keyframe
+    "Timer": TextStyle(text="{t}", font_family="Roboto", font_size=0.07, bold=True, outline_width=3.0,
+                       timer=True),
 }
 # Where each preset sits (Transform.x, Transform.y as fractions from the center;
 # 0.5 would be the edge). Subtitles sit just above the bottom edge.
 TEXT_PRESET_POS = {"Title": (0.0, 0.0), "Subtitle": (0.0, 0.36), "Caption": (0.0, 0.42),
-                   "Plain text": (0.0, 0.0), "Speech bubble": (0.18, -0.2), "Thought bubble": (0.18, -0.2)}
+                   "Plain text": (0.0, 0.0), "Speech bubble": (0.18, -0.2), "Thought bubble": (0.18, -0.2),
+                   "Timer": (0.36, -0.4)}
 
 # ---- the Comic tab: expressions (nle/comic.py EFFECTS) and onomatopoeia --------
 # An expression is a text element with no words, just its effect -- put it over
@@ -776,7 +780,7 @@ class EditorController(QObject):
             comic_font()                       # loads the bundled fonts (Bangers among them)
         part = Part(kind=KIND_TEXT, source="", src_in=0.0, src_out=5.0, has_video=True, has_audio=False,
                     text=style)
-        seg = Segment(parts=[part], name=style.text or preset)
+        seg = Segment(parts=[part], name=("Timer" if style.timer else style.text) or preset)
         seg.transform.x, seg.transform.y = TEXT_PRESET_POS.get(preset, (0.0, 0.0))
         at = self.playhead if t is None else t
         ti = 1 if track_index is None else track_index

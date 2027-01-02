@@ -182,7 +182,10 @@ playing; off, everything plays. **Save Trim** writes only the kept sections, fra
 few milliseconds of sound fade at each join so cuts don't click (Frame Perfect Accuracy = a full
 re-encode instead of the fast smart export); Undo Edits restores the original. A clip with an input
 overlay also gets a **Delete Overlay** button there, which removes just that clip's overlay (after a
-confirmation; the video isn't touched). The **Advanced
+confirmation; the video isn't touched). In the Advanced Editor, Text > **Timer** adds a running time: it counts from its **Start Here** keyframe
+(or where it appears) to its **End Here** keyframe and then keeps showing the final time. Pick a format,
+a value to start from, or write the text around it with `{t}` (e.g. `Time: {t}`).
+The **Advanced
 Editor** button takes unsaved sections along: the clip opens there already cut that way.
 
 ## Editor projects

@@ -204,7 +204,7 @@ class PreviewCanvas(QWidget):
         if part is None:
             return None
         if part.kind == KIND_TEXT:
-            st = part.text
+            st = nle_render.shown_text_style(seg, part.text, local)      # a Timer: its current time
             if st is None:
                 return None
             lay = nle_render.text_layout(st, ch)

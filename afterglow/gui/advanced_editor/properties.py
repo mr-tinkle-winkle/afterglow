@@ -513,6 +513,45 @@ class PropertiesPanel(QWidget):
             self._fields.update(fill2_btn=grad_btn, extrude=ext, extrude_color_btn=ext_col, skew=skew, jumble=jum,
                                 backdrop=bd, backdrop_fill_btn=bd_fill, backdrop_outline_btn=bd_line)
 
+            # ---- Timer (render.timer_seconds): counts from its Start to its End keyframe
+            from ...nle.render import TIMER_FORMATS
+            gt, formt = self._group(lay, "Timer")
+            tm_on = CustomCheckBox("Show a timer")
+            tm_on.setToolTip("The text shows a running time. Put {t} in the text for where it goes "
+                             "(\"Time: {t}\"); without it the text is just the time.")
+            tm_on.clicked.connect(lambda: self._once("Timer", lambda p: self._set_text(p, timer=tm_on.isChecked())))
+            formt.addRow(tm_on)
+            tm_fmt = self._combo(TIMER_FORMATS)
+            tm_fmt.currentIndexChanged.connect(lambda *_: self._once(
+                "Timer format", lambda p: self._set_text(p, timer_format=tm_fmt.currentData())))
+            formt.addRow(self._lbl("Format"), tm_fmt)
+            tm_from = _spin(0, 360000, 1.0, 2, " s")
+            tm_from.setToolTip("The time it starts counting from")
+            tm_from.valueChanged.connect(lambda v: self._edit("Timer starts at", lambda p: self._set_text(p, timer_from=v)))
+            formt.addRow(self._lbl("Starts at"), tm_from)
+            tm_row = QHBoxLayout()
+            tm_start = CustomButton("Start Here")
+            tm_start.setToolTip("Start counting at the playhead (a Start keyframe; without one it counts from "
+                                "the element's start)")
+            tm_start.clicked.connect(lambda: self._timer_mark("timer_start"))
+            tm_end = CustomButton("End Here")
+            tm_end.setToolTip("Stop at the playhead (an End keyframe): after it, the final time stays on screen")
+            tm_end.clicked.connect(lambda: self._timer_mark("timer_end"))
+            tm_clear = CustomButton("Clear")
+            tm_clear.setToolTip("Remove the Start and End keyframes")
+            tm_clear.clicked.connect(lambda: self._timer_mark(None))
+            for b_ in (tm_start, tm_end, tm_clear):
+                tm_row.addWidget(b_)
+            formt.addRow(self._lbl("Keyframes"), tm_row)
+            tm_info = QLabel("")
+            tm_info.setWordWrap(True)
+            tm_info.setStyleSheet(self._label_qss + "QLabel { font-size: 11px; }")
+            formt.addRow(tm_info)
+            for w_ in (tm_fmt, tm_from, tm_start, tm_end, tm_clear):
+                w_.setEnabled(bool(text_part.text.timer))
+            self._fields.update(timer=tm_on, timer_format=tm_fmt, timer_from=tm_from, timer_start_btn=tm_start,
+                                timer_end_btn=tm_end, timer_clear_btn=tm_clear, timer_info=tm_info)
+
             g2, form2 = self._group(lay, "Text Transitions")
             tin = _spin(0, 600, 0.1, 2, " s")
             tin.setToolTip("Type the text in over this long at the start (0 = off)")
@@ -904,6 +943,13 @@ class PropertiesPanel(QWidget):
             self._set("bold", st.bold)
             self._set("italic", st.italic)
             self._fields["color_btn"].set_fill_color(st.color)
+            if "timer" in self._fields:
+                self._set("timer", st.timer)
+                self._set("timer_format", st.timer_format)
+                self._set("timer_from", st.timer_from)
+                for k_ in ("timer_format", "timer_from", "timer_start_btn", "timer_end_btn", "timer_clear_btn"):
+                    self._fields[k_].setEnabled(st.timer)
+                self._fields["timer_info"].setText(self._timer_info_text(s) if st.timer else "")
             self._set("type_in", st.type_in)
             self._set("type_out", st.type_out)
             self._set("type_cursor", st.type_cursor)
@@ -1124,6 +1170,35 @@ class PropertiesPanel(QWidget):
             s.transition_in = None if kind is None else Transition(
                 kind=kind, duration=max(0.05, min(duration, s.duration)), target=target or "both",
                 direction=direction or "left")
+
+    def _timer_mark(self, prop) -> None:
+        """Start Here / End Here (one keyframe each, at the playhead, segment-
+        local) or Clear (both)."""
+        if not self._ids or not self.ctl.has_project:
+            return
+        sid = self._ids[0]
+        _, s = self.ctl.project.find_segment(sid)
+        if s is None:
+            return
+        local = max(0.0, min(self.ctl.playhead - s.start, s.duration))
+
+        def fn(p):
+            _, seg = p.find_segment(sid)
+            if seg is None or seg.locked:
+                return
+            for key in (("timer_start", "timer_end") if prop is None else (prop,)):
+                seg.keyframes.pop(key, None)
+            if prop is not None:
+                ops.set_keyframe(p, sid, prop, local, 0.0, "hold")
+        self._once({"timer_start": "Timer start", "timer_end": "Timer end"}.get(prop, "Clear timer keyframes"), fn)
+
+    def _timer_info_text(self, s) -> str:
+        kf = s.keyframes
+        st_ = kf["timer_start"][0].t if kf.get("timer_start") else None
+        en_ = kf["timer_end"][0].t if kf.get("timer_end") else None
+        a = f"starts at {st_:.2f} s" if st_ is not None else "starts with the element"
+        b = f"ends at {en_:.2f} s (then shows the final time)" if en_ is not None else "counts until the element ends"
+        return f"Counts up: {a}, {b} (times from the element's start)."
 
     def _set_text(self, p, **values) -> None:
         if not self._ids:

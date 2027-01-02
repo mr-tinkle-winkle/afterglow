@@ -56,6 +56,53 @@ RATE = media.AUDIO_RATE
 # animated values
 # =========================================================================
 
+# ---- Timer text (TextStyle.timer) ------------------------------------------
+TIMER_FORMATS = [("0:00.00", "m:ss.cc"), ("0:00.0", "m:ss.s"), ("0:00", "m:ss"),
+                 ("0:00:00", "h:mm:ss"), ("0.00 s", "s.cc")]
+
+
+def format_timer(sec: float, fmt: str = "m:ss.cc") -> str:
+    sec = max(0.0, sec)
+    if fmt == "s.cc":
+        return f"{math.floor(sec * 100) / 100:.2f}"
+    if fmt == "h:mm:ss":
+        s = int(sec)
+        return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+    m, s = divmod(sec, 60.0)
+    if fmt == "m:ss":
+        return f"{int(m)}:{int(s):02d}"
+    if fmt == "m:ss.s":
+        tenths = int(sec * 10) % 10
+        return f"{int(m)}:{int(s):02d}.{tenths}"
+    cs = int(sec * 100) % 100                  # truncated, like a stopwatch
+    return f"{int(m)}:{int(s):02d}.{cs:02d}"
+
+
+def timer_seconds(seg, st, local: float) -> float:
+    """The time a Timer shows at segment-local `local`: counting from the
+    "timer_start" keyframe (0 = the element's start without one) up to the
+    "timer_end" keyframe, held at the final time after it."""
+    kf = getattr(seg, "keyframes", None) or {}
+    start = kf["timer_start"][0].t if kf.get("timer_start") else 0.0
+    end = kf["timer_end"][0].t if kf.get("timer_end") else None
+    t = local if end is None else min(local, end)
+    return max(0.0, t - start) + max(0.0, float(st.timer_from or 0.0))
+
+
+def timer_text(seg, st, local: float) -> str:
+    shown = format_timer(timer_seconds(seg, st, local), st.timer_format)
+    tpl = st.text or ""
+    return tpl.replace("{t}", shown) if "{t}" in tpl else shown
+
+
+def shown_text_style(seg, st, local: float):
+    """`st`, or for a Timer a copy whose text is the time at `local`."""
+    if st is None or not getattr(st, "timer", False):
+        return st
+    import dataclasses
+    return dataclasses.replace(st, text=timer_text(seg, st, local))
+
+
 def eval_keyframes(kfs: "list[Keyframe] | None", t: float, default: float) -> float:
     if not kfs:
         return default
@@ -477,6 +524,9 @@ class Renderer:
                     lx = (dx * math.cos(a) - dy * math.sin(a)) / max(scale * abs(msx), 1e-6)
                     ly = (dx * math.sin(a) + dy * math.cos(a)) / max(scale * abs(msy), 1e-6)
                     tip = QPointF(lx, ly)
+                if st is not None and st.timer:
+                    import dataclasses
+                    part = dataclasses.replace(part, text=shown_text_style(seg, st, local))
                 self._draw_text(painter, part, ch, local=max(0.0, min(local - part.offset, part.duration)),
                                 duration=part.duration, tip=tip)
             else:

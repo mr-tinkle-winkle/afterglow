@@ -51,7 +51,17 @@ effects", taking ~10-30 s; OBS's keyframe interval had not been changed (2 s).
 
 Rule that held every time: MEASURE FIRST. Profile, find the actual hot path, fix it, measure again.
 
-### Skip This Clip (newest)
+### Editor Timer (newest)
+- `TextStyle.timer` / `timer_format` (render.TIMER_FORMATS: m:ss.cc default, m:ss.s, m:ss, h:mm:ss,
+  s.cc) / `timer_from`; the text is a template ("{t}" = the time; none = just the time).
+  `render.timer_seconds(seg, st, local)`: from the "timer_start" keyframe (segment-local; 0 without)
+  to the "timer_end" keyframe, held after it (truncated like a stopwatch). `shown_text_style` swaps
+  the text in `Renderer` (a `dataclasses.replace`d part) and in Preview's selection box.
+  Text tab preset "Timer" (TEXT_PRESETS; top-right). Properties > Timer group: Show a timer, Format,
+  Starts at, Start Here / End Here (one "hold" keyframe each at the playhead) / Clear, a summary line.
+  Timeline block reads "⏱ …". Test: tests/test_editor_timer.py.
+
+### Skip This Clip
 - Compact Input Overlays and Re-encode Library: a "Skip This Clip" button beside Stop. `Job.skip`
   (Event, cleared per item): overlay_compact runs ffmpeg through `_run(cmd, stop)` (Popen, killed
   when an Event is set -> `Stopped`), so the encode AND the hash checks can be cut short; the piece /

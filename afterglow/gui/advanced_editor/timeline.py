@@ -797,6 +797,8 @@ class TimelineView(QWidget):
         p.setFont(f)
         area = r.adjusted(8, 14, -8, 0)
         text = part.text.text.replace("\n", " ")
+        if getattr(part.text, "timer", False):
+            text = "⏱ " + (text.replace("{t}", "0:00") if "{t}" in text else "Timer")
         if part.text.bubble:
             # Bubble text is usually dark-on-white: show it on a small bubble
             # so it stays readable on the dark lane.

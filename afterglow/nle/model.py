@@ -153,6 +153,15 @@ class TextStyle:
     # above / the left / the right), overshoots its spot and settles back.
     bounce_in: float = 0.0
     bounce_from: str = "down"
+    # Timer: the text shows a running time instead of `text` (which becomes
+    # a template: "{t}" is replaced by the time, e.g. "Time: {t}"; no "{t}" =
+    # just the time). It counts from the "timer_start" keyframe (the
+    # element's start without one) to the "timer_end" keyframe -- after the
+    # end it shows the final time, before the start 0 (+ timer_from, the
+    # value it starts at). timer_format: render.TIMER_FORMATS.
+    timer: bool = False
+    timer_format: str = "m:ss.cc"
+    timer_from: float = 0.0
     # "Jiggle" in/out (seconds, 0 = off): wobbles (rotates back and forth and
     # shifts a little) as it settles into place -- after a bounce / Animate
     # in, if there is one -- and, at the end, starts wobbling before it goes.
